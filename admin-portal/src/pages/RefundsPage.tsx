@@ -14,9 +14,9 @@ interface RiskSummary {
 }
 
 export default function RefundsPage() {
-  const riskQ = useQuery<{ data: RiskSummary }>({
+  const riskQ = useQuery({
     queryKey: ['refund-risk'],
-    queryFn: getRefundRiskSummary,
+    queryFn: () => getRefundRiskSummary().then(res => res.data as { data: RiskSummary }),
   });
 
   const risk = riskQ.data?.data;

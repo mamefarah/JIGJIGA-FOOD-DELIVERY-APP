@@ -11,9 +11,9 @@ interface Order {
 }
 
 export default function OrdersPage() {
-  const ordersQ = useQuery<{ data: Order[] }>({
+  const ordersQ = useQuery({
     queryKey: ['orders-admin'],
-    queryFn: getAllOrders,
+    queryFn: () => getAllOrders().then(res => res.data as { data: Order[] }),
   });
 
   const STATUS_COLORS: Record<string, string> = {
