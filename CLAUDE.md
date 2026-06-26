@@ -1,55 +1,91 @@
 # CLAUDE.md
 
-## Project Identity
+## 1. Project Identity
 
-This repository contains **Jigjiga Food Delivery**, a modular food-delivery extension of the existing Jigjiga Moto Deliver platform.
+This repository is the primary development baseline for **Jigjiga Food Delivery**.
 
-The controlling product specification is:
+Authoritative requirements:
 
-- `PRD-v2.1.md`
+1. `docs/PRD-v2.1.md` — base specification;
+2. `docs/PRD-v2.2.md` — Pilot Readiness amendment;
+3. this file — engineering execution rules.
 
-Read that file before proposing architecture, editing code, creating migrations, or planning sprints.
+Read all three before proposing architecture, changing code, creating migrations, or planning work.
 
----
+If code and documentation conflict, stop and report the conflict before changing behavior.
 
-## Primary Goal
+## 2. Current Phase
 
-Build a secure, scalable, auditable, and financially sustainable food-delivery system for Jigjiga City using:
+Current phase: **Pilot Readiness**.
 
-- NestJS + TypeScript backend
-- PostgreSQL + Prisma
-- Flutter customer and rider apps
-- React/Vite admin portal
-- eBirr online pre-payment only
-- GPS delivery tracking
-- FCM notifications
-- Google Play internal and closed testing
+The system supports an internal end-to-end demonstration using mock integrations. It is not pilot-ready or production-ready.
 
-Reuse existing Jigjiga Moto Deliver modules where possible. Do not rebuild authentication, rider profiles, GPS, admin shell, or shared infrastructure without a documented reason.
+Current external blockers include:
 
----
+- written eBirr merchant confirmation;
+- live eBirr adapter and sandbox or production-equivalent verification;
+- real WhatsApp/SMS restaurant notification provider;
+- Firebase credentials and delivery testing;
+- Google Maps configuration;
+- staging and deployment;
+- integration and end-to-end tests;
+- Google Play internal and closed testing;
+- operational pilot procedures.
 
-## Non-Negotiable Business Rules
+Do not repeat an initial repository gap analysis unless the user asks for one. Inspect the current state and continue from the approved baseline.
+
+## 3. Architecture Direction
+
+Use this repository as the development baseline.
+
+The second ZIP-based Jigjiga Express repository may be used only as a reviewed UI or asset donor. Do not import:
+
+- Cash on Delivery;
+- secondary payment rails;
+- mock-only architecture;
+- ZIP-based source management;
+- single-app multi-role production architecture.
+
+Future integration with an existing Jigjiga Moto Deliver platform must be documented through an Architecture Decision Record. Do not claim reuse until the relevant code and contracts have been inspected.
+
+Never break existing parcel-delivery behavior.
+
+## 4. Primary Goal
+
+Build a secure, auditable, financially sustainable, and operationally reliable food-delivery service for Jigjiga using:
+
+- NestJS and TypeScript;
+- PostgreSQL and Prisma;
+- Flutter customer and rider apps;
+- React and Vite admin portal;
+- eBirr online pre-payment only;
+- GPS tracking;
+- FCM notifications;
+- Google Play internal and closed testing.
+
+## 5. Non-Negotiable Business Rules
 
 1. No verified eBirr payment means no confirmed order.
 2. Cash on Delivery is prohibited.
-3. Riders never collect cash.
-4. Restaurants must not prepare unpaid or unverified orders.
-5. One active payment intent per order.
-6. Payment initiation and refunds must be idempotent.
-7. Customers may access only their own resources.
-8. Riders may access only explicitly assigned resources.
-9. Refunds require authorized admin roles and full audit logs.
-10. Existing parcel-delivery functionality must not be broken.
+3. No second payment rail is allowed in MVP.
+4. Riders never collect cash.
+5. Restaurants must not prepare unpaid or unverified orders.
+6. One active payment intent is allowed per order.
+7. Payment initiation and refunds must be idempotent.
+8. Customers may access only their own resources.
+9. Riders may access only explicitly assigned resources.
+10. Refunds require authorized admin roles and immutable audit history.
+11. Related payment and order transitions must remain transactionally consistent.
+12. Existing parcel-delivery functionality must not be broken.
 
----
+## 6. Payment Rules
 
-## Required Payment Flow
+Required payment flow:
 
 ```text
 PENDING_PAYMENT
   -> AWAITING_VERIFICATION
-  -> CONFIRMED / PAYMENT_FAILED / EXPIRED
+  -> PAID / PAYMENT_FAILED / EXPIRED / UNKNOWN
 ```
 
 Late-confirmation flow:
@@ -61,49 +97,60 @@ LATE_CONFIRMED
   -> REFUNDED / REFUND_FAILED
 ```
 
-Do not infer payment success from the mobile redirect, browser close, or app resume event. The NestJS backend is the source of truth.
+The NestJS backend is the source of truth. Never infer payment success from:
 
----
+- the mobile redirect;
+- the browser closing;
+- app resume;
+- a client-supplied status;
+- a hidden or visible UI state.
 
-## eBirr Integration Guardrails
+The app may refresh status on resume, but only the backend may confirm payment.
 
-Treat these as provisional until confirmed in writing by eBirr merchant support:
+## 7. eBirr Guardrails
 
-- Callback/webhook/IPN availability
-- `Authorization-token` authentication header
-- `/api/v2/merchant/transaction-info`
-- `POST /api/v2/merchant/payment/cancel`
-- Reversal eligibility window
-- Sandbox credentials and test process
+Treat all provider details as provisional until eBirr confirms them in writing, including:
 
-If sandbox access is unavailable, implement a provider interface and mock adapter. Do not label the live integration complete.
+- sandbox access and credentials;
+- authentication headers;
+- payment initiation request and response;
+- `approvedUrl` behavior;
+- transaction-status endpoint;
+- callback, webhook, or IPN support;
+- signature and replay-protection rules;
+- expiry and retry behavior;
+- refund or reversal endpoint and eligibility window;
+- fees and settlement timing;
+- production onboarding.
 
-Never expose eBirr credentials to Flutter or the admin browser.
+Keep the provider interface and `MockEbirrAdapter` until the real contract is confirmed.
 
----
+Never expose eBirr secrets to Flutter or the admin browser.
 
-## Required Reliability Controls
+Never label the eBirr integration complete while it uses a mock, lacks credentials, or has not passed provider-backed end-to-end tests.
+
+## 8. Reliability Controls
 
 Implement and preserve:
 
-- Escalating payment-verification worker
-- Every-2-hours pilot reconciliation sweep
-- Nightly reconciliation at 11:59 PM
-- Late-confirmed payment refund queue
-- One-active-payment-intent constraint
-- Idempotency keys
-- Transactional state transitions
-- Retry limits and backoff
-- eBirr outage kill switch
-- Safe feature-flag failure messages
+- escalating payment-verification worker;
+- scheduled reconciliation during pilot hours;
+- nightly reconciliation at 11:59 PM;
+- late-confirmed refund queue;
+- one-active-payment-intent constraint;
+- idempotency keys;
+- transactional state transitions;
+- retry limits and backoff;
+- eBirr outage kill switch;
+- safe feature-flag failure messages;
+- batch limits and distributed-worker safety before horizontal scaling;
+- monitoring and alerting before pilot.
 
----
+## 9. Restaurant Operations
 
-## Restaurant Operations
+Every `PAID + CONFIRMED` order must trigger a restaurant notification attempt.
 
-Every `PAID + CONFIRMED` order must trigger a restaurant notification through WhatsApp or SMS.
-
-Required flow:
+Required path:
 
 ```text
 CONFIRMED
@@ -112,53 +159,70 @@ CONFIRMED
   -> READY_FOR_PICKUP
 ```
 
-Failure flow:
+Failure path:
 
 ```text
 REJECTED_BY_RESTAURANT
   -> REFUND_REQUIRED
 ```
 
-Admin phone confirmation is the MVP fallback when no restaurant response is received.
+The MVP is admin-mediated:
 
----
+- record WhatsApp/SMS result;
+- use admin phone confirmation when no acknowledgment is received;
+- let an authorized admin record preparation, readiness, or rejection;
+- move paid rejected orders into refund handling.
 
-## Security Requirements
+Do not label restaurant notification integrated while provider methods are stubs.
 
-Every sensitive route must enforce both role-based and object-level authorization.
+## 10. Security Requirements
 
-Examples:
+Every sensitive route must enforce:
 
-- Customer order/payment/tracking routes: owner only
-- Rider order routes: assigned rider only
-- Rider location updates: active assigned delivery only
-- Refund routes: authorized admin only
-- Audit/refund-risk reports: Super Admin where specified
+- authentication;
+- role;
+- ownership or assignment;
+- current state transition;
+- DTO validation;
+- idempotency where required;
+- audit event.
 
-Always validate:
+Also require:
 
-- Authentication
-- Role
-- Ownership or assignment
-- Current state transition
-- Input DTO
-- Idempotency
-- Audit event
+- startup validation of critical environment variables;
+- explicit token expiry policy;
+- rate limiting on login, registration, payment, refund, and reconciliation routes;
+- strict CORS allowlist;
+- Helmet or equivalent security headers;
+- no secrets in Git;
+- redaction of passwords, tokens, provider secrets, and sensitive payloads;
+- masked phone numbers in routine logs;
+- dependency and vulnerability scanning.
 
-Never rely only on hidden UI buttons for authorization.
+Never rely on hidden UI controls for authorization.
 
----
+Review admin token storage before pilot. Prefer secure HTTP-only cookies where the deployment design supports them.
 
-## Data and Migration Safety
+## 11. Data and Migration Safety
 
 Use, where practical:
 
-- Separate PostgreSQL schema for food-delivery data
-- Staging before production
-- Backups before migrations
-- Reversible migrations
-- Feature flags
-- No destructive live migration without explicit approval and backup
+- isolated food-delivery schema or clearly isolated tables;
+- staging before production;
+- backups before migrations;
+- reversible migrations;
+- feature flags;
+- retention rules for rider locations and sensitive provider payloads.
+
+For database changes:
+
+1. create a reproducible Prisma migration;
+2. review generated SQL;
+3. test against a clean database;
+4. test against representative populated data when relevant;
+5. document rollback;
+6. verify backup and restore;
+7. never run destructive production migration without explicit approval.
 
 Required feature flags:
 
@@ -170,89 +234,147 @@ REFUND_FLOW_ENABLED
 RESTAURANT_NOTIFICATION_ENABLED
 ```
 
----
-
-## Refund Controls
+## 12. Refund Controls
 
 Refund operations must:
 
-- Validate eligibility
-- Require a reason
-- Be idempotent
-- Record provider request and response
-- Record admin operator ID
-- Notify customer
-- Create immutable audit history
+- validate eligibility;
+- require a reason;
+- be idempotent;
+- guard missing provider references;
+- record provider request and response safely;
+- record admin operator ID;
+- notify the customer on success or failure;
+- create immutable audit history.
 
-Flag suspicious cases:
+Flag suspicious cases, including:
 
-- More than 3 refunds by one admin per day
-- Repeated rider, restaurant, or customer refund patterns
-- Refund after `PICKED_UP`
-- Refund after `ON_THE_WAY`
-- Refund amount above configured threshold
+- more than three refunds by one admin per day;
+- repeated rider, restaurant, or customer patterns;
+- refund after `PICKED_UP`;
+- refund after `ON_THE_WAY`;
+- amount above the configured threshold.
 
----
-
-## Unit Economics
+## 13. Unit Economics
 
 Store per delivered order:
 
-- Delivery fee
-- Restaurant commission
-- Rider pay
-- Platform/service fee
-- eBirr transaction cost
-- Map/API cost allocation
-- Refund-cost allocation
-- Support/admin allocation
-- Contribution margin
+- delivery fee;
+- restaurant commission;
+- rider pay;
+- platform/service fee;
+- eBirr transaction cost;
+- map/API allocation;
+- refund-cost allocation;
+- support/admin allocation;
+- contribution margin.
 
 Pilot target: at least 70% of delivered orders must have positive contribution margin.
 
-Do not hard-code provisional commercial values unless explicitly instructed. Put them in configuration or admin settings.
+Commercial values must be configurable and versioned. Do not hard-code provisional rates as permanent source constants. Preserve the rates applied to each historical order.
 
----
+## 14. Completion Labels
 
-## Working Method
+Use these meanings:
+
+- **Implemented:** code exists and required automated checks pass.
+- **Integrated:** the real external service or approved sandbox is connected and verified.
+- **Pilot-ready:** security, monitoring, procedures, rollback, and end-to-end tests pass.
+- **Production-ready:** production gate requirements pass.
+
+Never call a feature complete when:
+
+- it uses a mock or stub;
+- credentials are missing;
+- provider behavior is unconfirmed;
+- UI is not connected to the backend;
+- tests or builds were not run;
+- required migrations are absent;
+- operational fallback is undocumented or untested.
+
+## 15. Testing Gates
+
+Every behavior change requires appropriate tests.
+
+Backend payment, order, refund, auth, authorization, reconciliation, restaurant workflow, and migration changes require unit tests and integration or end-to-end tests where practical.
+
+Flutter changes require unit or widget tests. Critical checkout, app-resume verification, order tracking, GPS lifecycle, role restrictions, and terminal polling must be covered before pilot.
+
+Admin operational and security-sensitive changes require component or end-to-end tests.
+
+Minimum protected scenarios include:
+
+- cross-customer access denied;
+- rider access to unassigned orders denied;
+- unauthorized refund denied;
+- menu items belong to the selected restaurant;
+- duplicate payment initiation is safe;
+- duplicate refund is blocked;
+- feature flags fail safely;
+- no COD or non-eBirr path exists;
+- late confirmation enters refund handling;
+- restaurant rejection enters refund handling;
+- refund result notifies customer.
+
+A PR cannot be called complete if required tests are only described but not run.
+
+## 16. Git and Pull Request Rules
+
+- Never work directly on `main` for implementation work.
+- Use one dedicated branch per approved work package.
+- Keep pull requests focused and reviewable.
+- Do not merge with failing or missing required CI checks.
+- Do not force-push `main`.
+- Database changes require migration review.
+- Do not commit, push, merge, deploy, or modify production data unless explicitly instructed.
+- Production deployment always requires separate approval.
+
+## 17. Working Method
 
 Before editing:
 
-1. Read `PRD-v2.1.md`.
-2. Inspect the repository structure and current implementation.
-3. Identify reusable modules.
-4. Produce a concise gap analysis.
-5. Propose phased work and risks.
-6. Wait for approval if the requested scope is broad or destructive.
+1. read the authoritative documents;
+2. inspect current implementation and recent changes;
+3. identify reusable modules;
+4. state files to change;
+5. state risks;
+6. state test plan;
+7. wait for approval when scope is broad, destructive, payment-related, migration-related, security-sensitive, or deployment-related.
 
 During implementation:
 
-1. Work in small, reviewable phases.
-2. Preserve existing behavior unless the PRD explicitly changes it.
-3. Add or update tests with each behavior change.
-4. Run relevant lint, type-check, build, and tests.
-5. Avoid unrelated refactors.
-6. Never invent provider behavior or API contracts.
-7. Document assumptions and blockers.
+1. work in small phases;
+2. preserve existing behavior unless requirements change it;
+3. add or update tests with each behavior change;
+4. run relevant lint, type-check, build, migration validation, and tests;
+5. avoid unrelated refactors;
+6. never invent provider behavior or API contracts;
+7. document assumptions and blockers.
 
 After implementation, report:
 
-- Files created
-- Files modified
-- Database migrations
-- API endpoints added or changed
-- Tests run and results
-- Security controls added
-- Assumptions
-- Remaining blockers
-- Recommended next step
+- files created;
+- files modified;
+- migrations;
+- endpoints changed;
+- tests and exact results;
+- security controls;
+- assumptions;
+- remaining blockers;
+- recommended next step.
 
-Do not commit, push, merge, deploy, or modify production data unless explicitly instructed.
+## 18. Current Recommended Work Order
 
----
+Unless the user approves a different priority:
 
-## First-Session Instruction
-
-When first opened in Claude Code, begin with:
-
-> Read `PRD-v2.1.md` and `CLAUDE.md` completely. Inspect the repository before changing files. Produce a gap analysis between the current implementation and PRD v2.1, followed by a phased implementation plan. Do not modify code yet.
+1. documentation and environment setup;
+2. security hardening;
+3. reproducible migrations and indexes;
+4. critical backend integration tests;
+5. Flutter and admin tests;
+6. Firebase and Google Maps configuration;
+7. restaurant notification provider;
+8. eBirr confirmation and live adapter;
+9. staging, monitoring, backups, and restore testing;
+10. Google Play internal and closed testing;
+11. pilot onboarding and go/no-go review.
