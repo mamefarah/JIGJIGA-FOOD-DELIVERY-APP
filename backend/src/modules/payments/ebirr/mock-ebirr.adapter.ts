@@ -21,7 +21,7 @@ export class MockEbirrAdapter extends EbirrProviderPort {
   private readonly logger = new Logger(MockEbirrAdapter.name);
   private readonly store = new Map<string, TransactionStatusResult>();
 
-  async initiatePayment(input: InitiatePaymentInput): Promise<InitiatePaymentResult> {
+  initiatePayment(input: InitiatePaymentInput): Promise<InitiatePaymentResult> {
     const ref = `MOCK-${input.idempotencyKey}-${Date.now()}`;
     const defaultStatus = (process.env.MOCK_EBIRR_DEFAULT_STATUS ?? 'PAID') as TransactionStatusResult['status'];
 
@@ -33,31 +33,32 @@ export class MockEbirrAdapter extends EbirrProviderPort {
 
     this.logger.log(`[MOCK] Initiated payment ref=${ref} orderId=${input.orderId}`);
 
-    return {
+    return Promise.resolve({
       providerRef: ref,
       approvedUrl: `https://mock-ebirr.local/pay?ref=${ref}`,
       expiresAt: new Date(Date.now() + 30 * 60 * 1000),
-    };
+    });
   }
 
-  async getTransactionStatus(providerRef: string): Promise<TransactionStatusResult> {
+  getTransactionStatus(providerRef: string): Promise<TransactionStatusResult> {
     const stored = this.store.get(providerRef);
     if (!stored) {
-      return { providerRef, status: 'UNKNOWN', rawResponse: { mock: true, reason: 'not found' } };
+      return Promise.resolve({ providerRef, status: 'UNKNOWN', rawResponse: { mock: true, reason: 'not found' } });
     }
     this.logger.log(`[MOCK] Status check ref=${providerRef} => ${stored.status}`);
-    return stored;
+    return Promise.resolve(stored);
   }
 
-  async cancelTransaction(input: CancelTransactionInput): Promise<CancelTransactionResult> {
+  cancelTransaction(input: CancelTransactionInput): Promise<CancelTransactionResult> {
     this.logger.log(`[MOCK] Cancel ref=${input.providerRef}`);
-    return {
+    return Promise.resolve({
       success: true,
       providerRef: `REFUND-${input.providerRef}`,
       rawResponse: { mock: true, idempotencyKey: input.idempotencyKey },
-    };
+    });
   }
 
+  /** Test helper: override the stored status for a given ref */
   setMockStatus(providerRef: string, status: TransactionStatusResult['status']): void {
     const existing = this.store.get(providerRef);
     if (existing) existing.status = status;

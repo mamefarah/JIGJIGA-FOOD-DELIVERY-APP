@@ -3,6 +3,16 @@ import { PrismaService } from '../../prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { FeatureFlagsService, FLAGS } from '../feature-flags/feature-flags.service';
 
+/**
+ * Restaurant notification service (PRD §5.8).
+ *
+ * Every PAID + CONFIRMED order must notify the restaurant.
+ * Primary: WhatsApp. Fallback: SMS. Further fallback: admin phone.
+ *
+ * WhatsApp/SMS delivery integrations are stubbed — replace
+ * sendWhatsApp() and sendSms() bodies with actual provider calls
+ * (e.g., Twilio, Africa's Talking) once credentials are available.
+ */
 @Injectable()
 export class RestaurantNotificationService {
   private readonly logger = new Logger(RestaurantNotificationService.name);
@@ -79,7 +89,7 @@ export class RestaurantNotificationService {
   private buildMessage(order: { orderNumber: string; restaurant: { name: string }; items: { name: string; quantity: number }[]; deliveryAddress: string }): string {
     const itemLines = order.items.map((i) => `  - ${i.name} x${i.quantity}`).join('\n');
     return [
-      `NEW ORDER #${order.orderNumber}`,
+      `📦 NEW ORDER #${order.orderNumber}`,
       `Restaurant: ${order.restaurant.name}`,
       `Items:\n${itemLines}`,
       `Delivery area: ${order.deliveryAddress}`,
@@ -88,15 +98,15 @@ export class RestaurantNotificationService {
     ].join('\n');
   }
 
-  private async sendWhatsApp(phone: string, message: string): Promise<boolean> {
+  private sendWhatsApp(phone: string, message: string): Promise<boolean> {
     // TODO: Integrate WhatsApp Business API / Twilio WhatsApp
     this.logger.log(`[STUB] WhatsApp to ${phone}: ${message.slice(0, 60)}...`);
-    return false;
+    return Promise.resolve(false);
   }
 
-  private async sendSms(phone: string, message: string): Promise<boolean> {
+  private sendSms(phone: string, message: string): Promise<boolean> {
     // TODO: Integrate SMS provider (Africa's Talking / Twilio)
     this.logger.log(`[STUB] SMS to ${phone}: ${message.slice(0, 60)}...`);
-    return false;
+    return Promise.resolve(false);
   }
 }
