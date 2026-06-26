@@ -1,0 +1,164 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
+import '../models/order.dart';
+import '../services/api_client.dart';
+
+final orderDetailProvider = FutureProvider.family<OrderDetail, String>((ref, id) async {
+  final dio = ref.watch(apiClientProvider);
+  final res = await dio.get('/orders/$id');
+  return OrderDetail.fromJson(res.data as Map<String, dynamic>);
+});
+
+const Map<String, String> _statusLabels = {
+  'PENDING_PAYMENT': 'Awaiting payment',
+  'AWAITING_VERIFICATION': 'Verifying payment',
+  'CONFIRMED': 'Order confirmed',
+  'RESTAURANT_NOTIFIED': 'Restaurant notified',
+  'RESTAURANT_PREPARING': 'Being prepared',
+  'READY_FOR_PICKUP': 'Ready for pickup',
+  'RIDER_ASSIGNED': 'Rider assigned',
+  'RIDER_ACCEPTED': 'Rider on the way to restaurant',
+  'PICKED_UP': 'Order picked up',
+  'ON_THE_WAY': 'On the way to you',
+  'DELIVERED': 'Delivered',
+  'PAYMENT_FAILED': 'Payment failed',
+  'CANCELLED': 'Cancelled',
+  'REFUNDED': 'Refunded',
+};
+
+class OrderTrackingScreen extends ConsumerStatefulWidget {
+  final String orderId;
+  const OrderTrackingScreen({super.key, required this.orderId});
+
+  @override
+  ConsumerState<OrderTrackingScreen> createState() => _OrderTrackingScreenState();
+}
+
+class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
+  Timer? _pollingTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    // Poll every 10 seconds for status updates (supplemented by FCM push)
+    _pollingTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+      ref.invalidate(orderDetailProvider(widget.orderId));
+    });
+  }
+
+  @override
+  void dispose() {
+    _pollingTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final orderAsync = ref.watch(orderDetailProvider(widget.orderId));
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Track Order')),
+      body: orderAsync.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (e, _) => Center(child: Text('Error loading order: $e')),
+        data: (order) => SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Order #${order.orderNumber}',
+                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: _statusColor(order.status).withOpacity(0.15),
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                            child: Text(
+                              _statusLabels[order.status] ?? order.status,
+                              style: TextStyle(
+                                color: _statusColor(order.status),
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              if (['PICKED_UP', 'ON_THE_WAY'].contains(order.status)) ...[
+                const Text('Live Location', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 8),
+                SizedBox(
+                  height: 250,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: GoogleMap(
+                      initialCameraPosition: const CameraPosition(
+                        target: LatLng(9.3516, 42.7945), // Jigjiga city center
+                        zoom: 14,
+                      ),
+                      myLocationEnabled: true,
+                      zoomControlsEnabled: false,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+              ],
+              const Text('Items', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 8),
+              ...order.items.map((item) => Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text('${item.name} x${item.quantity}'),
+                    Text('ETB ${item.totalPrice.toStringAsFixed(0)}'),
+                  ],
+                ),
+              )),
+              const Divider(),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text('Delivery fee'),
+                  Text('ETB ${order.deliveryFee.toStringAsFixed(0)}'),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text('Total', style: TextStyle(fontWeight: FontWeight.bold)),
+                  Text('ETB ${order.totalAmount.toStringAsFixed(0)}',
+                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Color _statusColor(String status) {
+    if (status == 'DELIVERED') return Colors.green;
+    if (['PAYMENT_FAILED', 'CANCELLED'].contains(status)) return Colors.red;
+    if (['PICKED_UP', 'ON_THE_WAY'].contains(status)) return Colors.blue;
+    return Colors.orange;
+  }
+}

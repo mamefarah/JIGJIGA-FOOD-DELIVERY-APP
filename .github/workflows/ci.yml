@@ -1,0 +1,97 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend:
+    name: Backend — lint, test, build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Generate Prisma client
+        run: npx prisma generate
+
+      - name: Lint
+        run: npm run lint -- --max-warnings=0
+
+      - name: Unit tests
+        run: npm test -- --forceExit
+
+      - name: Build
+        run: npm run build
+
+  customer-app:
+    name: Customer app — analyze
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.x"
+          channel: stable
+
+      - name: Get dependencies
+        working-directory: customer-app
+        run: flutter pub get
+
+      - name: Analyze
+        working-directory: customer-app
+        run: flutter analyze --no-fatal-infos
+
+  rider-app:
+    name: Rider app — analyze
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.x"
+          channel: stable
+
+      - name: Get dependencies
+        working-directory: rider-app
+        run: flutter pub get
+
+      - name: Analyze
+        working-directory: rider-app
+        run: flutter analyze --no-fatal-infos
+
+  admin-portal:
+    name: Admin portal — build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: admin-portal
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build
+        run: npm run build

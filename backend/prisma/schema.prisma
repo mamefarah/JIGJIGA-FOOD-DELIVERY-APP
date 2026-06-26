@@ -1,0 +1,394 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Enums ────────────────────────────────────────────────────────────────────
+
+enum UserRole {
+  CUSTOMER
+  RIDER
+  ADMIN
+  SUPER_ADMIN
+}
+
+enum PaymentStatus {
+  PENDING_PAYMENT
+  AWAITING_VERIFICATION
+  PAID
+  PAYMENT_FAILED
+  EXPIRED
+  UNKNOWN
+  LATE_CONFIRMED
+  REFUND_REQUIRED
+  REFUND_PENDING
+  REFUNDED
+  REFUND_FAILED
+}
+
+enum OrderStatus {
+  CART
+  PENDING_PAYMENT
+  AWAITING_VERIFICATION
+  CONFIRMED
+  RESTAURANT_NOTIFIED
+  RESTAURANT_PREPARING
+  READY_FOR_PICKUP
+  RIDER_ASSIGNED
+  RIDER_ACCEPTED
+  PICKED_UP
+  ON_THE_WAY
+  DELIVERED
+  REJECTED_BY_RESTAURANT
+  FAILED_DELIVERY
+  PAYMENT_FAILED
+  CANCELLED
+  EXPIRED
+  REFUND_REQUIRED
+  REFUND_PENDING
+  REFUNDED
+  REFUND_FAILED
+}
+
+enum NotificationChannel {
+  WHATSAPP
+  SMS
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED
+  ADMIN_FALLBACK
+}
+
+enum KillSwitchFeature {
+  EBIRR_PAYMENT
+}
+
+enum AuditAction {
+  ORDER_CREATED
+  ORDER_STATUS_CHANGED
+  PAYMENT_INITIATED
+  PAYMENT_VERIFIED
+  PAYMENT_FAILED
+  PAYMENT_LATE_CONFIRMED
+  REFUND_INITIATED
+  REFUND_COMPLETED
+  REFUND_FAILED
+  RESTAURANT_NOTIFIED
+  RIDER_ASSIGNED
+  KILL_SWITCH_ENABLED
+  KILL_SWITCH_DISABLED
+  FEATURE_FLAG_CHANGED
+  RECONCILIATION_RUN
+}
+
+// ─── Users ────────────────────────────────────────────────────────────────────
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  phone        String   @unique
+  passwordHash String
+  role         UserRole
+  name         String
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  customerProfile CustomerProfile?
+  riderProfile    RiderProfile?
+  adminActions    AuditLog[]       @relation("AdminActor")
+}
+
+model CustomerProfile {
+  id        String   @id @default(uuid())
+  userId    String   @unique
+  fcmToken  String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user   User        @relation(fields: [userId], references: [id])
+  orders FoodOrder[]
+}
+
+model RiderProfile {
+  id                  String   @id @default(uuid())
+  userId              String   @unique
+  isApproved          Boolean  @default(false)
+  isSuspended         Boolean  @default(false)
+  fcmToken            String?
+  currentLat          Decimal? @db.Decimal(10, 8)
+  currentLng          Decimal? @db.Decimal(11, 8)
+  lastLocationAt      DateTime?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  user      User            @relation(fields: [userId], references: [id])
+  locations RiderLocation[]
+  orders    FoodOrder[]
+}
+
+// ─── Restaurants ──────────────────────────────────────────────────────────────
+
+model Restaurant {
+  id               String   @id @default(uuid())
+  name             String
+  phone            String
+  whatsappPhone    String?
+  address          String
+  lat              Decimal  @db.Decimal(10, 8)
+  lng              Decimal  @db.Decimal(11, 8)
+  isOpen           Boolean  @default(true)
+  isActive         Boolean  @default(true)
+  commissionRate   Decimal  @default(0.08) @db.Decimal(4, 4)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  categories RestaurantCategory[]
+  orders     FoodOrder[]
+  notifications RestaurantNotification[]
+}
+
+model RestaurantCategory {
+  id           String   @id @default(uuid())
+  restaurantId String
+  name         String
+  sortOrder    Int      @default(0)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id])
+  menuItems  MenuItem[]
+}
+
+model MenuItem {
+  id          String   @id @default(uuid())
+  categoryId  String
+  name        String
+  description String?
+  price       Decimal  @db.Decimal(10, 2)
+  imageUrl    String?
+  isAvailable Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  category   RestaurantCategory @relation(fields: [categoryId], references: [id])
+  orderItems FoodOrderItem[]
+}
+
+// ─── Orders ───────────────────────────────────────────────────────────────────
+
+model FoodOrder {
+  id               String      @id @default(uuid())
+  orderNumber      String      @unique
+  customerId       String
+  restaurantId     String
+  riderId          String?
+  status           OrderStatus @default(CART)
+  deliveryAddress  String
+  deliveryLat      Decimal?    @db.Decimal(10, 8)
+  deliveryLng      Decimal?    @db.Decimal(11, 8)
+  subtotal         Decimal     @db.Decimal(10, 2)
+  deliveryFee      Decimal     @db.Decimal(10, 2)
+  totalAmount      Decimal     @db.Decimal(10, 2)
+  notes            String?
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+
+  customer               CustomerProfile          @relation(fields: [customerId], references: [id])
+  restaurant             Restaurant               @relation(fields: [restaurantId], references: [id])
+  rider                  RiderProfile?            @relation(fields: [riderId], references: [id])
+  items                  FoodOrderItem[]
+  paymentIntents         PaymentIntent[]
+  restaurantNotifications RestaurantNotification[]
+  riderLocations         RiderLocation[]
+  unitEconomics          UnitEconomics?
+  auditLogs              AuditLog[]               @relation("OrderAuditLogs")
+}
+
+model FoodOrderItem {
+  id         String  @id @default(uuid())
+  orderId    String
+  menuItemId String
+  name       String
+  quantity   Int
+  unitPrice  Decimal @db.Decimal(10, 2)
+  totalPrice Decimal @db.Decimal(10, 2)
+
+  order    FoodOrder @relation(fields: [orderId], references: [id])
+  menuItem MenuItem  @relation(fields: [menuItemId], references: [id])
+}
+
+// ─── Payments ─────────────────────────────────────────────────────────────────
+
+model PaymentIntent {
+  id              String        @id @default(uuid())
+  orderId         String
+  status          PaymentStatus @default(PENDING_PAYMENT)
+  amount          Decimal       @db.Decimal(10, 2)
+  currency        String        @default("ETB")
+  idempotencyKey  String        @unique
+  providerRef     String?
+  approvedUrl     String?
+  expiresAt       DateTime?
+  verifiedAt      DateTime?
+  failedAt        DateTime?
+  attemptNumber   Int           @default(1)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  order               FoodOrder                  @relation(fields: [orderId], references: [id])
+  verificationAttempts PaymentVerificationAttempt[]
+  refunds             Refund[]
+
+  @@index([orderId, status])
+}
+
+model PaymentVerificationAttempt {
+  id              String   @id @default(uuid())
+  paymentIntentId String
+  attemptedAt     DateTime @default(now())
+  providerStatus  String?
+  rawResponse     Json?
+  error           String?
+
+  paymentIntent PaymentIntent @relation(fields: [paymentIntentId], references: [id])
+}
+
+// ─── Refunds ──────────────────────────────────────────────────────────────────
+
+model Refund {
+  id              String        @id @default(uuid())
+  paymentIntentId String
+  adminId         String
+  status          PaymentStatus @default(REFUND_PENDING)
+  amount          Decimal       @db.Decimal(10, 2)
+  reason          String
+  idempotencyKey  String        @unique
+  providerRef     String?
+  processedAt     DateTime?
+  failedAt        DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  paymentIntent PaymentIntent  @relation(fields: [paymentIntentId], references: [id])
+  attempts      RefundAttempt[]
+}
+
+model RefundAttempt {
+  id          String   @id @default(uuid())
+  refundId    String
+  attemptedAt DateTime @default(now())
+  rawRequest  Json?
+  rawResponse Json?
+  error       String?
+
+  refund Refund @relation(fields: [refundId], references: [id])
+}
+
+// ─── Restaurant Notifications ─────────────────────────────────────────────────
+
+model RestaurantNotification {
+  id           String              @id @default(uuid())
+  orderId      String
+  restaurantId String
+  channel      NotificationChannel
+  status       NotificationStatus  @default(PENDING)
+  message      String
+  sentAt       DateTime?
+  failedAt     DateTime?
+  adminAck     Boolean             @default(false)
+  adminAckAt   DateTime?
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+
+  order      FoodOrder  @relation(fields: [orderId], references: [id])
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id])
+}
+
+// ─── GPS ──────────────────────────────────────────────────────────────────────
+
+model RiderLocation {
+  id        String   @id @default(uuid())
+  riderId   String
+  orderId   String?
+  lat       Decimal  @db.Decimal(10, 8)
+  lng       Decimal  @db.Decimal(11, 8)
+  accuracy  Decimal? @db.Decimal(8, 2)
+  recordedAt DateTime @default(now())
+
+  rider RiderProfile @relation(fields: [riderId], references: [id])
+  order FoodOrder?   @relation(fields: [orderId], references: [id])
+
+  @@index([riderId, recordedAt])
+}
+
+// ─── Feature Flags ────────────────────────────────────────────────────────────
+
+model FeatureFlag {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  isEnabled   Boolean  @default(false)
+  description String?
+  updatedBy   String?
+  updatedAt   DateTime @updatedAt
+  createdAt   DateTime @default(now())
+}
+
+// ─── Kill Switch ──────────────────────────────────────────────────────────────
+
+model KillSwitchHistory {
+  id                   String            @id @default(uuid())
+  feature              KillSwitchFeature
+  adminId              String
+  reason               String
+  previousState        Boolean
+  newState             Boolean
+  customerFacingMessage String?
+  startedAt            DateTime          @default(now())
+  endedAt              DateTime?
+}
+
+// ─── Unit Economics ───────────────────────────────────────────────────────────
+
+model UnitEconomics {
+  id                   String   @id @default(uuid())
+  orderId              String   @unique
+  deliveryFee          Decimal  @db.Decimal(10, 2)
+  restaurantCommission Decimal  @db.Decimal(10, 2)
+  riderPay             Decimal  @db.Decimal(10, 2)
+  serviceFee           Decimal  @db.Decimal(10, 2)
+  ebirrTransactionCost Decimal  @db.Decimal(10, 2)
+  mapApiCost           Decimal  @db.Decimal(10, 2)
+  refundCostAllocation Decimal  @default(0) @db.Decimal(10, 2)
+  supportCostAllocation Decimal @default(0) @db.Decimal(10, 2)
+  contributionMargin   Decimal  @db.Decimal(10, 2)
+  calculatedAt         DateTime @default(now())
+
+  order FoodOrder @relation(fields: [orderId], references: [id])
+}
+
+// ─── Audit Log ────────────────────────────────────────────────────────────────
+
+model AuditLog {
+  id          String      @id @default(uuid())
+  action      AuditAction
+  actorId     String?
+  orderId     String?
+  resourceId  String?
+  resourceType String?
+  before      Json?
+  after       Json?
+  metadata    Json?
+  createdAt   DateTime    @default(now())
+
+  order FoodOrder? @relation("OrderAuditLogs", fields: [orderId], references: [id])
+  adminActor User? @relation("AdminActor", fields: [actorId], references: [id])
+}
