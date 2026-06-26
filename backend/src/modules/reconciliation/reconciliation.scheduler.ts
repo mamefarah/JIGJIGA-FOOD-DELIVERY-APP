@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { EbirrProviderPort } from '../payments/ebirr/ebirr-provider.port';
+import { CustomerNotificationService } from '../notifications/customer-notification.service';
 
 const UNRESOLVED_STATUSES = ['PAYMENT_FAILED', 'EXPIRED', 'UNKNOWN'] as const;
 
@@ -25,6 +26,7 @@ export class ReconciliationScheduler {
     private readonly prisma: PrismaService,
     private readonly provider: EbirrProviderPort,
     private readonly audit: AuditService,
+    private readonly customerNotification: CustomerNotificationService,
   ) {}
 
   @Cron('0 6-22/2 * * *', { name: 'reconciliation-bihourly' })
@@ -69,6 +71,7 @@ export class ReconciliationScheduler {
         if (result.status === 'PAID') {
           await this.handleLateConfirmed(intent.id, intent.orderId);
           lateConfirmed++;
+          await this.customerNotification.notifyOrderStatusChange(intent.orderId, 'REFUND_REQUIRED');
         }
       } catch (err) {
         this.logger.error(`Reconciliation error for intent ${intent.id}:`, err);

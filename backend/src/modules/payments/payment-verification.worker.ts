@@ -5,7 +5,19 @@ import { PrismaService } from '../../prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { EbirrProviderPort } from './ebirr/ebirr-provider.port';
 import { CustomerNotificationService } from '../notifications/customer-notification.service';
+import { RestaurantNotificationService } from '../notifications/restaurant-notification.service';
 
+/**
+ * Escalating verification worker (PRD §5.5).
+ *
+ * Schedule:
+ *   - First 2 minutes: every 5 seconds
+ *   - Next 5 minutes: every 30 seconds
+ *   - Until timeout: every 2 minutes
+ *
+ * This single 5-second interval fires the worker; it checks
+ * per-intent age to decide polling frequency.
+ */
 @Injectable()
 export class PaymentVerificationWorker {
   private readonly logger = new Logger(PaymentVerificationWorker.name);
@@ -16,6 +28,7 @@ export class PaymentVerificationWorker {
     private readonly provider: EbirrProviderPort,
     private readonly audit: AuditService,
     private readonly customerNotification: CustomerNotificationService,
+    private readonly restaurantNotification: RestaurantNotificationService,
   ) {}
 
   @Interval(5000)
@@ -41,10 +54,12 @@ export class PaymentVerificationWorker {
   }
 
   private shouldPollNow(intentId: string, ageMs: number): boolean {
-    if (ageMs < 2 * 60 * 1000) return true;
+    if (ageMs < 2 * 60 * 1000) return true;  // every 5s tick = always poll
     if (ageMs < 7 * 60 * 1000) {
+      // 30s intervals: only poll if age is divisible by 30s (approx)
       return ageMs % 30000 < 6000;
     }
+    // 2-minute intervals
     return ageMs % 120000 < 6000;
   }
 
@@ -88,7 +103,13 @@ export class PaymentVerificationWorker {
     });
 
     this.logger.log(`Intent ${intentId}: ${newPaymentStatus} → order ${newOrderStatus}`);
+
     await this.customerNotification.notifyOrderStatusChange(orderId, newOrderStatus);
+
+    // Every PAID+CONFIRMED order must notify the restaurant (PRD §5.8)
+    if (newPaymentStatus === 'PAID') {
+      await this.restaurantNotification.notifyRestaurant(orderId);
+    }
   }
 
   private async expire(intentId: string, orderId: string): Promise<void> {

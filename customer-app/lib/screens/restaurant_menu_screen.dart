@@ -21,13 +21,13 @@ class RestaurantMenuScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final menuAsync = ref.watch(menuProvider(restaurantId));
-    final cart = ref.watch(cartProvider);
+    final cartItems = ref.watch(cartProvider).items;
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Menu'),
         actions: [
-          if (cart.isNotEmpty)
+          if (cartItems.isNotEmpty)
             Stack(
               alignment: Alignment.center,
               children: [
@@ -41,7 +41,7 @@ class RestaurantMenuScreen extends ConsumerWidget {
                   child: CircleAvatar(
                     radius: 8,
                     backgroundColor: Colors.red,
-                    child: Text('${cart.length}', style: const TextStyle(fontSize: 10, color: Colors.white)),
+                    child: Text('${cartItems.length}', style: const TextStyle(fontSize: 10, color: Colors.white)),
                   ),
                 ),
               ],
@@ -63,7 +63,7 @@ class RestaurantMenuScreen extends ConsumerWidget {
                   child: Text(cat.name, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                 ),
                 ...cat.menuItems.where((m) => m.isAvailable).map((item) {
-                  final inCart = cart.where((c) => c.menuItemId == item.id).firstOrNull;
+                  final inCart = cartItems.where((c) => c.menuItemId == item.id).firstOrNull;
                   return ListTile(
                     title: Text(item.name),
                     subtitle: item.description != null ? Text(item.description!) : null,
@@ -84,6 +84,7 @@ class RestaurantMenuScreen extends ConsumerWidget {
                           icon: const Icon(Icons.add_circle_outline),
                           onPressed: () => ref.read(cartProvider.notifier).addItem(
                             CartItem(menuItemId: item.id, name: item.name, unitPrice: item.price),
+                            restaurantId,
                           ),
                         ),
                       ],
@@ -96,12 +97,12 @@ class RestaurantMenuScreen extends ConsumerWidget {
           },
         ),
       ),
-      bottomNavigationBar: cart.isNotEmpty
+      bottomNavigationBar: cartItems.isNotEmpty
           ? Padding(
               padding: const EdgeInsets.all(16),
               child: FilledButton(
                 onPressed: () => context.go('/cart'),
-                child: Text('View Cart (${cart.length} items)'),
+                child: Text('View Cart (${cartItems.length} items)'),
               ),
             )
           : null,

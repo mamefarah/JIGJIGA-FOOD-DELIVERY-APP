@@ -8,8 +8,9 @@ class CartScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final cart = ref.watch(cartProvider);
+    final cartState = ref.watch(cartProvider);
     final notifier = ref.read(cartProvider.notifier);
+    final cart = cartState.items;
     final subtotal = notifier.subtotal;
 
     return Scaffold(
@@ -36,7 +37,7 @@ class CartScreen extends ConsumerWidget {
                             Text('${item.quantity}', style: const TextStyle(fontSize: 16)),
                             IconButton(
                               icon: const Icon(Icons.add_circle_outline),
-                              onPressed: () => notifier.addItem(item),
+                              onPressed: () => notifier.addItem(item, cartState.restaurantId ?? ''),
                             ),
                             IconButton(
                               icon: const Icon(Icons.delete_outline, color: Colors.red),

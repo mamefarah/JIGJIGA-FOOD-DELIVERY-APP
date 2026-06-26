@@ -12,15 +12,37 @@ class CheckoutScreen extends ConsumerStatefulWidget {
   ConsumerState<CheckoutScreen> createState() => _CheckoutScreenState();
 }
 
-class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
+class _CheckoutScreenState extends ConsumerState<CheckoutScreen> with WidgetsBindingObserver {
   final _addressCtrl = TextEditingController();
   bool _loading = false;
   String? _error;
 
+  // Tracks the orderId after it is created so onResume can poll status (PRD §5.4)
+  String? _pendingOrderId;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _addressCtrl.dispose();
     super.dispose();
+  }
+
+  /// Called when the app returns to foreground (PRD §5.4).
+  /// If payment was launched but we are still on this screen, navigate to
+  /// tracking so the polling loop there can show the verified status.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _pendingOrderId != null && mounted) {
+      final orderId = _pendingOrderId!;
+      _pendingOrderId = null;
+      context.go('/orders/$orderId/tracking');
+    }
   }
 
   Future<void> _placeOrder() async {
@@ -32,13 +54,19 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     setState(() { _loading = true; _error = null; });
 
     try {
-      final cart = ref.read(cartProvider);
+      final cartState = ref.read(cartProvider);
+      final restaurantId = cartState.restaurantId;
+      if (restaurantId == null || cartState.items.isEmpty) {
+        setState(() => _error = 'Your cart is empty.');
+        return;
+      }
+
       final dio = ref.read(apiClientProvider);
 
       // 1. Create order
       final orderRes = await dio.post('/orders', data: {
-        'restaurantId': _extractRestaurantId(cart),
-        'items': cart.map((c) => {'menuItemId': c.menuItemId, 'quantity': c.quantity}).toList(),
+        'restaurantId': restaurantId,
+        'items': cartState.items.map((c) => {'menuItemId': c.menuItemId, 'quantity': c.quantity}).toList(),
         'deliveryAddress': _addressCtrl.text.trim(),
       });
       final orderId = orderRes.data['orderId'] as String;
@@ -48,11 +76,15 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       final approvedUrl = paymentRes.data['approvedUrl'] as String?;
 
       if (approvedUrl != null) {
-        // Launch eBirr payment page -- backend verifies via polling, never trust redirect
+        // Record the pending order BEFORE launching the URL so onResume can navigate (PRD §5.4)
+        _pendingOrderId = orderId;
+
         final uri = Uri.parse(approvedUrl);
         if (await canLaunchUrl(uri)) {
+          // Backend verifies via polling — never trust redirect or app resume event
           await launchUrl(uri, mode: LaunchMode.externalApplication);
         }
+
         ref.read(cartProvider.notifier).clear();
         if (mounted) context.go('/orders/$orderId/tracking');
       } else {
@@ -68,15 +100,10 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     }
   }
 
-  // Extract restaurant ID from cart (all items must be from same restaurant).
-  // In production, this is passed through navigation state from menu screen.
-  String _extractRestaurantId(List<dynamic> cart) {
-    return 'test-restaurant-001';
-  }
-
   @override
   Widget build(BuildContext context) {
-    final cart = ref.watch(cartProvider);
+    final cartState = ref.watch(cartProvider);
+    final cart = cartState.items;
     final subtotal = ref.read(cartProvider.notifier).subtotal;
 
     return Scaffold(
