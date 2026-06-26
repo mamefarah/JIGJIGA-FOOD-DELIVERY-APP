@@ -44,7 +44,6 @@ class _ActiveDeliveryScreenState extends ConsumerState<ActiveDeliveryScreen> {
       final res = await dio.get('/orders/${widget.orderId}/rider');
       setState(() { _order = res.data as Map<String, dynamic>; _loading = false; });
 
-      // Start GPS tracking when we load an active delivery
       final status = _order?['status'] as String? ?? '';
       if (['RIDER_ACCEPTED', 'PICKED_UP', 'ON_THE_WAY'].contains(status)) {
         ref.read(locationServiceProvider).startTracking(widget.orderId, ref.read(apiClientProvider));
@@ -95,9 +94,10 @@ class _ActiveDeliveryScreenState extends ConsumerState<ActiveDeliveryScreen> {
     final restaurant = _order?['restaurant'] as Map<String, dynamic>? ?? {};
     final items = (_order?['items'] as List<dynamic>?) ?? [];
     final nextLabel = _actionLabel[status];
+    final orderNumber = _order?['orderNumber'];
 
     return Scaffold(
-      appBar: AppBar(title: Text('Order #${_order?[\'orderNumber\']}}')),
+      appBar: AppBar(title: Text('Order #$orderNumber')),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -110,11 +110,13 @@ class _ActiveDeliveryScreenState extends ConsumerState<ActiveDeliveryScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Status: ${status.replaceAll(\'_\', \' \')}',
-                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                    Text(
+                      'Status: ${status.replaceAll('_', ' ')}',
+                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                    ),
                     const SizedBox(height: 8),
-                    Text('Restaurant: ${restaurant[\'name\'] ?? \'\'}'),
-                    Text('Address: ${restaurant[\'address\'] ?? \'\'}'),
+                    Text('Restaurant: ${restaurant['name'] ?? ''}'),
+                    Text('Address: ${restaurant['address'] ?? ''}'),
                   ],
                 ),
               ),
@@ -128,8 +130,8 @@ class _ActiveDeliveryScreenState extends ConsumerState<ActiveDeliveryScreen> {
                 padding: const EdgeInsets.only(bottom: 4),
                 child: Row(
                   children: [
-                    Text('${m[\'quantity\']}x '),
-                    Text(m[\'name\'] as String),
+                    Text('${m['quantity']}x '),
+                    Text(m['name'] as String),
                   ],
                 ),
               );
@@ -137,7 +139,7 @@ class _ActiveDeliveryScreenState extends ConsumerState<ActiveDeliveryScreen> {
             const SizedBox(height: 16),
             const Text('Deliver to:', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
-            Text(_order?[\'deliveryAddress\'] as String? ?? \'\'),
+            Text(_order?['deliveryAddress'] as String? ?? ''),
             if (_error != null) ...[
               const SizedBox(height: 12),
               Text(_error!, style: const TextStyle(color: Colors.red)),
