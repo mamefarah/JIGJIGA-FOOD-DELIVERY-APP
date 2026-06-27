@@ -121,6 +121,7 @@ jobs:
 
       - name: Upload customer APK
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: customer-app-debug
           path: customer-app/build/app/outputs/flutter-apk/app-debug.apk
@@ -207,6 +208,7 @@ jobs:
 
       - name: Upload rider APK
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: rider-app-debug
           path: rider-app/build/app/outputs/flutter-apk/app-debug.apk
