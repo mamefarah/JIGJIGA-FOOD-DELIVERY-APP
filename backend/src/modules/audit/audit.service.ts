@@ -25,9 +25,18 @@ export class AuditService {
         orderId: entry.orderId ?? null,
         resourceId: entry.resourceId ?? null,
         resourceType: entry.resourceType ?? null,
-        before: entry.before !== undefined ? (entry.before as Prisma.InputJsonValue) : Prisma.JsonNull,
-        after: entry.after !== undefined ? (entry.after as Prisma.InputJsonValue) : Prisma.JsonNull,
-        metadata: entry.metadata !== undefined ? (entry.metadata as Prisma.InputJsonValue) : Prisma.JsonNull,
+        before:
+          entry.before !== undefined
+            ? (entry.before as Prisma.InputJsonValue)
+            : Prisma.JsonNull,
+        after:
+          entry.after !== undefined
+            ? (entry.after as Prisma.InputJsonValue)
+            : Prisma.JsonNull,
+        metadata:
+          entry.metadata !== undefined
+            ? (entry.metadata as Prisma.InputJsonValue)
+            : Prisma.JsonNull,
       },
     });
   }

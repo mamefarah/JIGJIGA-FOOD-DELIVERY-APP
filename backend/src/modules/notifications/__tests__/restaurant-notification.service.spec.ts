@@ -17,14 +17,24 @@ const makeOrder = (overrides = {}) => ({
   ...overrides,
 });
 
-const makePrisma = (order: ReturnType<typeof makeOrder> | null = makeOrder()) => ({
+const makePrisma = (
+  order: ReturnType<typeof makeOrder> | null = makeOrder(),
+) => ({
   foodOrder: {
     findUnique: jest.fn().mockResolvedValue(order),
     update: jest.fn().mockResolvedValue({}),
   },
   restaurantNotification: {
-    create: jest.fn().mockResolvedValue({ id: 'notif-1', status: 'PENDING', channel: 'WHATSAPP' }),
-    update: jest.fn().mockResolvedValue({ id: 'notif-1', status: 'FAILED', channel: 'WHATSAPP' }),
+    create: jest.fn().mockResolvedValue({
+      id: 'notif-1',
+      status: 'PENDING',
+      channel: 'WHATSAPP',
+    }),
+    update: jest.fn().mockResolvedValue({
+      id: 'notif-1',
+      status: 'FAILED',
+      channel: 'WHATSAPP',
+    }),
   },
 });
 
@@ -47,7 +57,11 @@ describe('RestaurantNotificationService', () => {
     prisma = makePrisma();
     flags = makeFlags();
     audit = makeAudit();
-    service = new RestaurantNotificationService(prisma as any, audit as any, flags as any);
+    service = new RestaurantNotificationService(
+      prisma as any,
+      audit as any,
+      flags as any,
+    );
   });
 
   it('skips when RESTAURANT_NOTIFICATION_ENABLED flag is off', async () => {
@@ -66,14 +80,23 @@ describe('RestaurantNotificationService', () => {
     await service.notifyRestaurant('order-1');
     expect(prisma.restaurantNotification.create).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ channel: 'WHATSAPP', orderId: 'order-1' }),
+        data: expect.objectContaining({
+          channel: 'WHATSAPP',
+          orderId: 'order-1',
+        }),
       }),
     );
   });
 
   it('creates notification record with SMS channel when no whatsappPhone', async () => {
     prisma.foodOrder.findUnique.mockResolvedValue(
-      makeOrder({ restaurant: { name: 'No WA', phone: '+251900000002', whatsappPhone: null } }),
+      makeOrder({
+        restaurant: {
+          name: 'No WA',
+          phone: '+251900000002',
+          whatsappPhone: null,
+        },
+      }),
     );
     await service.notifyRestaurant('order-1');
     expect(prisma.restaurantNotification.create).toHaveBeenCalledWith(
@@ -93,14 +116,19 @@ describe('RestaurantNotificationService', () => {
   it('marks notification as FAILED when both WhatsApp and SMS return false (stubs)', async () => {
     await service.notifyRestaurant('order-1');
     expect(prisma.restaurantNotification.update).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ status: 'FAILED' }) }),
+      expect.objectContaining({
+        data: expect.objectContaining({ status: 'FAILED' }),
+      }),
     );
   });
 
   it('creates an audit log entry after notification attempt', async () => {
     await service.notifyRestaurant('order-1');
     expect(audit.log).toHaveBeenCalledWith(
-      expect.objectContaining({ action: 'RESTAURANT_NOTIFIED', orderId: 'order-1' }),
+      expect.objectContaining({
+        action: 'RESTAURANT_NOTIFIED',
+        orderId: 'order-1',
+      }),
     );
   });
 });

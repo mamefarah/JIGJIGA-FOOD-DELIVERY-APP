@@ -27,7 +27,11 @@ export class KillSwitchService {
     }
   }
 
-  async enable(adminId: string, reason: string, customerMessage?: string): Promise<void> {
+  async enable(
+    adminId: string,
+    reason: string,
+    customerMessage?: string,
+  ): Promise<void> {
     const current = await this.isEbirrKilled();
     if (current) return;
     await this.prisma.killSwitchHistory.create({

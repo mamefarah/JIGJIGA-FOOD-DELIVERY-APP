@@ -12,11 +12,15 @@ export const FLAGS = {
 export type FlagName = (typeof FLAGS)[keyof typeof FLAGS];
 
 const FLAG_USER_MESSAGES: Record<FlagName, string> = {
-  FOOD_DELIVERY_ENABLED: 'Food delivery is temporarily unavailable. Please try again later.',
-  EBIRR_PAYMENT_ENABLED: 'Online payment is temporarily unavailable. Existing orders continue normally.',
+  FOOD_DELIVERY_ENABLED:
+    'Food delivery is temporarily unavailable. Please try again later.',
+  EBIRR_PAYMENT_ENABLED:
+    'Online payment is temporarily unavailable. Existing orders continue normally.',
   GPS_TRACKING_ENABLED: 'GPS tracking is temporarily unavailable.',
-  REFUND_FLOW_ENABLED: 'Refund processing is temporarily unavailable. Please contact support.',
-  RESTAURANT_NOTIFICATION_ENABLED: 'Restaurant notifications are temporarily unavailable.',
+  REFUND_FLOW_ENABLED:
+    'Refund processing is temporarily unavailable. Please contact support.',
+  RESTAURANT_NOTIFICATION_ENABLED:
+    'Restaurant notifications are temporarily unavailable.',
 };
 
 @Injectable()
@@ -24,7 +28,9 @@ export class FeatureFlagsService {
   constructor(private readonly prisma: PrismaService) {}
 
   async isEnabled(flag: FlagName): Promise<boolean> {
-    const record = await this.prisma.featureFlag.findUnique({ where: { name: flag } });
+    const record = await this.prisma.featureFlag.findUnique({
+      where: { name: flag },
+    });
     return record?.isEnabled ?? false;
   }
 
@@ -35,7 +41,11 @@ export class FeatureFlagsService {
     }
   }
 
-  async setFlag(flag: FlagName, enabled: boolean, updatedBy: string): Promise<void> {
+  async setFlag(
+    flag: FlagName,
+    enabled: boolean,
+    updatedBy: string,
+  ): Promise<void> {
     await this.prisma.featureFlag.upsert({
       where: { name: flag },
       update: { isEnabled: enabled, updatedBy },

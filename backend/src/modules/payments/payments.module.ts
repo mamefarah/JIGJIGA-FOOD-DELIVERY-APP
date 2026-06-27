@@ -10,7 +10,12 @@ import { FeatureFlagsModule } from '../feature-flags/feature-flags.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 
 @Module({
-  imports: [KillSwitchModule, AuditModule, FeatureFlagsModule, NotificationsModule],
+  imports: [
+    KillSwitchModule,
+    AuditModule,
+    FeatureFlagsModule,
+    NotificationsModule,
+  ],
   providers: [
     PaymentIntentService,
     PaymentVerificationWorker,

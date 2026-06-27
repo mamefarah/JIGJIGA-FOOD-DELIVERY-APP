@@ -1,7 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../prisma.service';
 import { AuditService } from '../audit/audit.service';
-import { FeatureFlagsService, FLAGS } from '../feature-flags/feature-flags.service';
+import {
+  FeatureFlagsService,
+  FLAGS,
+} from '../feature-flags/feature-flags.service';
 
 /**
  * Restaurant notification service (PRD §5.8).
@@ -24,9 +27,13 @@ export class RestaurantNotificationService {
   ) {}
 
   async notifyRestaurant(orderId: string): Promise<void> {
-    const enabled = await this.flags.isEnabled(FLAGS.RESTAURANT_NOTIFICATION_ENABLED);
+    const enabled = await this.flags.isEnabled(
+      FLAGS.RESTAURANT_NOTIFICATION_ENABLED,
+    );
     if (!enabled) {
-      this.logger.warn(`Restaurant notification flag disabled — skipping order ${orderId}`);
+      this.logger.warn(
+        `Restaurant notification flag disabled — skipping order ${orderId}`,
+      );
       return;
     }
 
@@ -69,7 +76,9 @@ export class RestaurantNotificationService {
     });
 
     if (!sent) {
-      this.logger.warn(`Notification failed for order ${orderId} — admin fallback required`);
+      this.logger.warn(
+        `Notification failed for order ${orderId} — admin fallback required`,
+      );
     }
 
     await this.prisma.foodOrder.update({
@@ -86,8 +95,15 @@ export class RestaurantNotificationService {
     });
   }
 
-  private buildMessage(order: { orderNumber: string; restaurant: { name: string }; items: { name: string; quantity: number }[]; deliveryAddress: string }): string {
-    const itemLines = order.items.map((i) => `  - ${i.name} x${i.quantity}`).join('\n');
+  private buildMessage(order: {
+    orderNumber: string;
+    restaurant: { name: string };
+    items: { name: string; quantity: number }[];
+    deliveryAddress: string;
+  }): string {
+    const itemLines = order.items
+      .map((i) => `  - ${i.name} x${i.quantity}`)
+      .join('\n');
     return [
       `📦 NEW ORDER #${order.orderNumber}`,
       `Restaurant: ${order.restaurant.name}`,

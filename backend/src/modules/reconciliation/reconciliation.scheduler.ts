@@ -46,19 +46,29 @@ export class ReconciliationScheduler {
 
     const unresolved = await this.prisma.paymentIntent.findMany({
       where: {
-        status: { in: UNRESOLVED_STATUSES as unknown as ('PAYMENT_FAILED' | 'EXPIRED' | 'UNKNOWN')[] },
+        status: {
+          in: UNRESOLVED_STATUSES as unknown as (
+            | 'PAYMENT_FAILED'
+            | 'EXPIRED'
+            | 'UNKNOWN'
+          )[],
+        },
         createdAt: { gte: since },
         providerRef: { not: null },
       },
       include: { order: true },
     });
 
-    this.logger.log(`Reconciliation: found ${unresolved.length} unresolved intents`);
+    this.logger.log(
+      `Reconciliation: found ${unresolved.length} unresolved intents`,
+    );
 
     let lateConfirmed = 0;
     for (const intent of unresolved) {
       try {
-        const result = await this.provider.getTransactionStatus(intent.providerRef!);
+        const result = await this.provider.getTransactionStatus(
+          intent.providerRef!,
+        );
 
         await this.prisma.paymentVerificationAttempt.create({
           data: {
@@ -71,7 +81,10 @@ export class ReconciliationScheduler {
         if (result.status === 'PAID') {
           await this.handleLateConfirmed(intent.id, intent.orderId);
           lateConfirmed++;
-          await this.customerNotification.notifyOrderStatusChange(intent.orderId, 'REFUND_REQUIRED');
+          await this.customerNotification.notifyOrderStatusChange(
+            intent.orderId,
+            'REFUND_REQUIRED',
+          );
         }
       } catch (err) {
         this.logger.error(`Reconciliation error for intent ${intent.id}:`, err);
@@ -83,11 +96,16 @@ export class ReconciliationScheduler {
       metadata: { checked: unresolved.length, lateConfirmed },
     });
 
-    this.logger.log(`Reconciliation complete: ${unresolved.length} checked, ${lateConfirmed} late-confirmed`);
+    this.logger.log(
+      `Reconciliation complete: ${unresolved.length} checked, ${lateConfirmed} late-confirmed`,
+    );
     return { checked: unresolved.length, lateConfirmed };
   }
 
-  private async handleLateConfirmed(intentId: string, orderId: string): Promise<void> {
+  private async handleLateConfirmed(
+    intentId: string,
+    orderId: string,
+  ): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
       await tx.paymentIntent.update({
         where: { id: intentId },
@@ -104,10 +122,15 @@ export class ReconciliationScheduler {
       orderId,
       resourceId: intentId,
       resourceType: 'PaymentIntent',
-      after: { paymentStatus: 'LATE_CONFIRMED', orderStatus: 'REFUND_REQUIRED' },
+      after: {
+        paymentStatus: 'LATE_CONFIRMED',
+        orderStatus: 'REFUND_REQUIRED',
+      },
       metadata: { autoRefundQueued: true },
     });
 
-    this.logger.warn(`LATE_CONFIRMED: intent ${intentId} order ${orderId} → REFUND_REQUIRED`);
+    this.logger.warn(
+      `LATE_CONFIRMED: intent ${intentId} order ${orderId} → REFUND_REQUIRED`,
+    );
   }
 }
