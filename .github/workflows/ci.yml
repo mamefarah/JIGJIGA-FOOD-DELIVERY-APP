@@ -74,12 +74,18 @@ jobs:
         # available in Flutter 3.22+'s Kotlin-based Gradle plugin. Patch the
         # cached build.gradle to use hard-coded SDK versions instead.
         run: |
-          find "$HOME/.pub-cache" -path "*/geolocator_android-*/android/build.gradle" -exec \
-            sed -i \
-              -e 's/compileSdkVersion flutter\.compileSdkVersion/compileSdkVersion 35/g' \
-              -e 's/targetSdkVersion flutter\.targetSdkVersion/targetSdkVersion 35/g' \
-              -e 's/minSdkVersion flutter\.minSdkVersion/minSdkVersion 21/g' \
-            {} \;
+          python3 - << 'PYEOF'
+          import os, pathlib
+          pub_cache = pathlib.Path(os.environ.get('PUB_CACHE', os.path.expanduser('~/.pub-cache')))
+          for f in pub_cache.glob('hosted/pub.dev/geolocator_android-*/android/build.gradle'):
+              print(f'Patching {f}')
+              content = f.read_text()
+              content = content.replace('flutter.compileSdkVersion', '35')
+              content = content.replace('flutter.targetSdkVersion', '35')
+              content = content.replace('flutter.minSdkVersion', '21')
+              f.write_text(content)
+              print('Done')
+          PYEOF
 
       - name: Ensure Maps API key in AndroidManifest
         working-directory: customer-app
@@ -145,12 +151,18 @@ jobs:
         # available in Flutter 3.22+'s Kotlin-based Gradle plugin. Patch the
         # cached build.gradle to use hard-coded SDK versions instead.
         run: |
-          find "$HOME/.pub-cache" -path "*/geolocator_android-*/android/build.gradle" -exec \
-            sed -i \
-              -e 's/compileSdkVersion flutter\.compileSdkVersion/compileSdkVersion 35/g' \
-              -e 's/targetSdkVersion flutter\.targetSdkVersion/targetSdkVersion 35/g' \
-              -e 's/minSdkVersion flutter\.minSdkVersion/minSdkVersion 21/g' \
-            {} \;
+          python3 - << 'PYEOF'
+          import os, pathlib
+          pub_cache = pathlib.Path(os.environ.get('PUB_CACHE', os.path.expanduser('~/.pub-cache')))
+          for f in pub_cache.glob('hosted/pub.dev/geolocator_android-*/android/build.gradle'):
+              print(f'Patching {f}')
+              content = f.read_text()
+              content = content.replace('flutter.compileSdkVersion', '35')
+              content = content.replace('flutter.targetSdkVersion', '35')
+              content = content.replace('flutter.minSdkVersion', '21')
+              f.write_text(content)
+              print('Done')
+          PYEOF
 
       - name: Ensure Maps API key in AndroidManifest
         working-directory: rider-app
