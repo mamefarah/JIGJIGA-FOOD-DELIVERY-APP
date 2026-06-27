@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { OrderStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma.service';
 import { AuditService } from '../audit/audit.service';
 import {
@@ -364,7 +365,7 @@ export class OrdersService {
 
     await this.prisma.$transaction(async (tx) => {
       const orderUpdate = await tx.foodOrder.updateMany({
-        where: { id: orderId, status: currentStatus },
+        where: { id: orderId, status: currentStatus as OrderStatus },
         data: { status: 'REFUND_REQUIRED' },
       });
 

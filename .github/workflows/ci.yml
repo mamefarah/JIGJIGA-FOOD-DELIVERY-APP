@@ -89,7 +89,7 @@ jobs:
 
       - name: Generate Android project structure
         working-directory: customer-app
-        run: flutter create --no-pub --platforms=android .
+        run: flutter create --no-pub --platforms=android --project-name jigjiga_customer .
 
       - name: Ensure Maps API key in AndroidManifest
         working-directory: customer-app
@@ -170,7 +170,7 @@ jobs:
 
       - name: Generate Android project structure
         working-directory: rider-app
-        run: flutter create --no-pub --platforms=android .
+        run: flutter create --no-pub --platforms=android --project-name jigjiga_rider .
 
       - name: Ensure Maps API key in AndroidManifest
         working-directory: rider-app
