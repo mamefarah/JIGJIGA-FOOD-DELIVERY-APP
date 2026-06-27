@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, "claude/**"]
+    branches: [main, "claude/**", "sprint/**"]
   pull_request:
     branches: [main]
 
@@ -37,11 +37,16 @@ jobs:
         run: npm run build
 
   customer-app:
-    name: Customer app — analyze
+    name: Customer app — analyze + APK
     runs-on: ubuntu-latest
 
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
 
       - uses: subosito/flutter-action@v2
         with:
@@ -55,13 +60,83 @@ jobs:
       - name: Analyze
         working-directory: customer-app
         run: flutter analyze --no-fatal-infos
+
+      # DEMO/DEBUG: google-services.json is gitignored to protect credentials.
+      # This stub is sufficient for the APK to compile; Firebase init is
+      # wrapped in try-catch so the app runs without FCM.
+      - name: Generate stub google-services.json
+        working-directory: customer-app
+        run: |
+          mkdir -p android/app
+          cat > android/app/google-services.json << 'EOF'
+          {
+            "project_info": {
+              "project_number": "000000000000",
+              "project_id": "jigjiga-food-demo",
+              "storage_bucket": "jigjiga-food-demo.appspot.com"
+            },
+            "client": [
+              {
+                "client_info": {
+                  "mobilesdk_app_id": "1:000000000000:android:0000000000000000000000",
+                  "android_client_info": { "package_name": "com.example.jigjiga_customer" }
+                },
+                "oauth_client": [],
+                "api_key": [{ "current_key": "DEMO_STUB_KEY_NOT_FOR_PRODUCTION" }],
+                "services": { "appinvite_service": { "other_platform_oauth_client": [] } }
+              }
+            ],
+            "configuration_version": "1"
+          }
+          EOF
+
+      - name: Generate Android project structure
+        working-directory: customer-app
+        run: flutter create --no-pub --platforms=android .
+
+      # DEMO/DEBUG: Inject Maps stub key so the app doesn't crash at launch.
+      # google_maps_flutter requires com.google.android.geo.API_KEY in the manifest.
+      # Replace with a real key before closed-beta or production release.
+      - name: Ensure Maps API key in AndroidManifest
+        working-directory: customer-app
+        run: |
+          python3 - << 'PYEOF'
+          import pathlib, re
+          p = pathlib.Path('android/app/src/main/AndroidManifest.xml')
+          content = p.read_text()
+          if 'com.google.android.geo.API_KEY' not in content:
+              stub = ('        <meta-data\n'
+                      '            android:name="com.google.android.geo.API_KEY"\n'
+                      '            android:value="DEMO_STUB_MAPS_KEY_NOT_FOR_PRODUCTION"/>\n')
+              content = content.replace('</application>', stub + '    </application>')
+              p.write_text(content)
+              print('[DEMO] Maps stub key injected into AndroidManifest.xml')
+          else:
+              print('[DEMO] Maps stub key already present in AndroidManifest.xml')
+          PYEOF
+
+      - name: Build debug APK
+        working-directory: customer-app
+        run: flutter build apk --debug --no-pub
+
+      - name: Upload customer APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: customer-app-debug
+          path: customer-app/build/app/outputs/flutter-apk/app-debug.apk
+          retention-days: 14
 
   rider-app:
-    name: Rider app — analyze
+    name: Rider app — analyze + APK
     runs-on: ubuntu-latest
 
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
 
       - uses: subosito/flutter-action@v2
         with:
@@ -75,6 +150,67 @@ jobs:
       - name: Analyze
         working-directory: rider-app
         run: flutter analyze --no-fatal-infos
+
+      # DEMO/DEBUG: stub google-services.json — see customer-app job for notes.
+      - name: Generate stub google-services.json
+        working-directory: rider-app
+        run: |
+          mkdir -p android/app
+          cat > android/app/google-services.json << 'EOF'
+          {
+            "project_info": {
+              "project_number": "000000000000",
+              "project_id": "jigjiga-rider-demo",
+              "storage_bucket": "jigjiga-rider-demo.appspot.com"
+            },
+            "client": [
+              {
+                "client_info": {
+                  "mobilesdk_app_id": "1:000000000000:android:1111111111111111111111",
+                  "android_client_info": { "package_name": "com.example.jigjiga_rider" }
+                },
+                "oauth_client": [],
+                "api_key": [{ "current_key": "DEMO_STUB_KEY_NOT_FOR_PRODUCTION" }],
+                "services": { "appinvite_service": { "other_platform_oauth_client": [] } }
+              }
+            ],
+            "configuration_version": "1"
+          }
+          EOF
+
+      - name: Generate Android project structure
+        working-directory: rider-app
+        run: flutter create --no-pub --platforms=android .
+
+      # DEMO/DEBUG: same Maps stub injection as customer-app job.
+      - name: Ensure Maps API key in AndroidManifest
+        working-directory: rider-app
+        run: |
+          python3 - << 'PYEOF'
+          import pathlib
+          p = pathlib.Path('android/app/src/main/AndroidManifest.xml')
+          content = p.read_text()
+          if 'com.google.android.geo.API_KEY' not in content:
+              stub = ('        <meta-data\n'
+                      '            android:name="com.google.android.geo.API_KEY"\n'
+                      '            android:value="DEMO_STUB_MAPS_KEY_NOT_FOR_PRODUCTION"/>\n')
+              content = content.replace('</application>', stub + '    </application>')
+              p.write_text(content)
+              print('[DEMO] Maps stub key injected into AndroidManifest.xml')
+          else:
+              print('[DEMO] Maps stub key already present in AndroidManifest.xml')
+          PYEOF
+
+      - name: Build debug APK
+        working-directory: rider-app
+        run: flutter build apk --debug --no-pub
+
+      - name: Upload rider APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: rider-app-debug
+          path: rider-app/build/app/outputs/flutter-apk/app-debug.apk
+          retention-days: 14
 
   admin-portal:
     name: Admin portal — build
