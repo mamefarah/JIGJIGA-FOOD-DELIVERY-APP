@@ -50,7 +50,7 @@ jobs:
 
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.x"
+          flutter-version: "3.24.5"
           channel: stable
 
       - name: Get dependencies
@@ -61,9 +61,6 @@ jobs:
         working-directory: customer-app
         run: flutter analyze --no-fatal-infos
 
-      # DEMO/DEBUG: google-services.json is gitignored to protect credentials.
-      # This stub is sufficient for the APK to compile; Firebase init is
-      # wrapped in try-catch so the app runs without FCM.
       - name: Generate stub google-services.json
         working-directory: customer-app
         run: |
@@ -94,14 +91,11 @@ jobs:
         working-directory: customer-app
         run: flutter create --no-pub --platforms=android .
 
-      # DEMO/DEBUG: Inject Maps stub key so the app doesn't crash at launch.
-      # google_maps_flutter requires com.google.android.geo.API_KEY in the manifest.
-      # Replace with a real key before closed-beta or production release.
       - name: Ensure Maps API key in AndroidManifest
         working-directory: customer-app
         run: |
           python3 - << 'PYEOF'
-          import pathlib, re
+          import pathlib
           p = pathlib.Path('android/app/src/main/AndroidManifest.xml')
           content = p.read_text()
           if 'com.google.android.geo.API_KEY' not in content:
@@ -110,18 +104,14 @@ jobs:
                       '            android:value="DEMO_STUB_MAPS_KEY_NOT_FOR_PRODUCTION"/>\n')
               content = content.replace('</application>', stub + '    </application>')
               p.write_text(content)
-              print('[DEMO] Maps stub key injected into AndroidManifest.xml')
-          else:
-              print('[DEMO] Maps stub key already present in AndroidManifest.xml')
           PYEOF
 
       - name: Build debug APK
         working-directory: customer-app
-        run: flutter build apk --debug --no-pub
+        run: flutter build apk --debug --no-pub --dart-define=APP_ENV=demo --dart-define=ALLOW_MOCK_PAYMENT=true
 
       - name: Upload customer APK
         uses: actions/upload-artifact@v4
-        continue-on-error: true
         with:
           name: customer-app-debug
           path: customer-app/build/app/outputs/flutter-apk/app-debug.apk
@@ -141,7 +131,7 @@ jobs:
 
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.x"
+          flutter-version: "3.24.5"
           channel: stable
 
       - name: Get dependencies
@@ -152,7 +142,6 @@ jobs:
         working-directory: rider-app
         run: flutter analyze --no-fatal-infos
 
-      # DEMO/DEBUG: stub google-services.json — see customer-app job for notes.
       - name: Generate stub google-services.json
         working-directory: rider-app
         run: |
@@ -183,7 +172,6 @@ jobs:
         working-directory: rider-app
         run: flutter create --no-pub --platforms=android .
 
-      # DEMO/DEBUG: same Maps stub injection as customer-app job.
       - name: Ensure Maps API key in AndroidManifest
         working-directory: rider-app
         run: |
@@ -197,9 +185,6 @@ jobs:
                       '            android:value="DEMO_STUB_MAPS_KEY_NOT_FOR_PRODUCTION"/>\n')
               content = content.replace('</application>', stub + '    </application>')
               p.write_text(content)
-              print('[DEMO] Maps stub key injected into AndroidManifest.xml')
-          else:
-              print('[DEMO] Maps stub key already present in AndroidManifest.xml')
           PYEOF
 
       - name: Build debug APK
@@ -208,7 +193,6 @@ jobs:
 
       - name: Upload rider APK
         uses: actions/upload-artifact@v4
-        continue-on-error: true
         with:
           name: rider-app-debug
           path: rider-app/build/app/outputs/flutter-apk/app-debug.apk
@@ -229,7 +213,7 @@ jobs:
           node-version: "20"
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
       - name: Build
         run: npm run build
