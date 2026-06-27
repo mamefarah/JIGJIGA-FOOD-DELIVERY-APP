@@ -13,7 +13,10 @@ import {
 import { RestaurantNotificationService } from '../notifications/restaurant-notification.service';
 import { CustomerNotificationService } from '../notifications/customer-notification.service';
 import { CreateOrderDto } from './dto/create-order.dto';
-import { AdminUpdateOrderStatusDto } from './dto/admin-update-order-status.dto';
+import {
+  AdminOrderStatus,
+  AdminUpdateOrderStatusDto,
+} from './dto/admin-update-order-status.dto';
 
 @Injectable()
 export class OrdersService {
@@ -44,15 +47,24 @@ export class OrdersService {
     if (!restaurant.isOpen)
       throw new BadRequestException('Restaurant is currently closed.');
 
+    const requestedMenuItemIds = dto.items.map((i) => i.menuItemId);
+    const uniqueRequestedItemIds = new Set(requestedMenuItemIds);
+    if (uniqueRequestedItemIds.size !== requestedMenuItemIds.length) {
+      throw new BadRequestException('Duplicate menu items are not allowed.');
+    }
+
     const menuItems = await this.prisma.menuItem.findMany({
       where: {
-        id: { in: dto.items.map((i) => i.menuItemId) },
+        id: { in: requestedMenuItemIds },
         isAvailable: true,
+        category: { is: { restaurantId: dto.restaurantId } },
       },
     });
 
     if (menuItems.length !== dto.items.length) {
-      throw new BadRequestException('One or more menu items are unavailable.');
+      throw new BadRequestException(
+        'One or more menu items are unavailable for the selected restaurant.',
+      );
     }
 
     let subtotal = 0;
@@ -69,7 +81,7 @@ export class OrdersService {
       };
     });
 
-    const deliveryFee = this.calculateDeliveryFee(dto.distanceKm);
+    const deliveryFee = this.calculateDeliveryFee();
     const totalAmount = subtotal + deliveryFee;
     const orderNumber = `JFD-${Date.now()}`;
 
@@ -200,17 +212,22 @@ export class OrdersService {
     if (!rider || !rider.isApproved || rider.isSuspended)
       throw new BadRequestException('Rider not available.');
 
-    const order = await this.prisma.foodOrder.findUnique({
-      where: { id: orderId },
-    });
-    if (!order) throw new NotFoundException('Order not found.');
-    if (order.status !== 'READY_FOR_PICKUP')
-      throw new BadRequestException('Order is not ready for rider assignment.');
-
-    await this.prisma.foodOrder.update({
-      where: { id: orderId },
+    const result = await this.prisma.foodOrder.updateMany({
+      where: { id: orderId, status: 'READY_FOR_PICKUP', riderId: null },
       data: { riderId: rider.id, status: 'RIDER_ASSIGNED' },
     });
+
+    if (result.count !== 1) {
+      throw new BadRequestException(
+        'Order is not ready for rider assignment or was already assigned.',
+      );
+    }
+
+    const order = await this.prisma.foodOrder.findUnique({
+      where: { id: orderId },
+      select: { orderNumber: true },
+    });
+    if (!order) throw new NotFoundException('Order not found.');
 
     await this.audit.log({
       action: 'RIDER_ASSIGNED',
@@ -251,10 +268,14 @@ export class OrdersService {
 
     this.validateStatusTransition(order.status, newStatus);
 
-    await this.prisma.foodOrder.update({
-      where: { id: orderId },
+    const result = await this.prisma.foodOrder.updateMany({
+      where: { id: orderId, riderId: rider.id, status: order.status },
       data: { status: newStatus },
     });
+
+    if (result.count !== 1) {
+      throw new BadRequestException('Order status changed. Please refresh.');
+    }
 
     await this.audit.log({
       action: 'ORDER_STATUS_CHANGED',
@@ -277,15 +298,25 @@ export class OrdersService {
   ): Promise<void> {
     const order = await this.prisma.foodOrder.findUnique({
       where: { id: orderId },
+      include: { paymentIntents: { orderBy: { createdAt: 'desc' }, take: 1 } },
     });
     if (!order) throw new NotFoundException('Order not found.');
 
     this.validateAdminStatusTransition(order.status, dto.status);
 
-    await this.prisma.foodOrder.update({
-      where: { id: orderId },
+    if (dto.status === 'REJECTED_BY_RESTAURANT') {
+      await this.markRejectedOrderRefundRequired(orderId, order.status, adminId);
+      return;
+    }
+
+    const result = await this.prisma.foodOrder.updateMany({
+      where: { id: orderId, status: order.status },
       data: { status: dto.status },
     });
+
+    if (result.count !== 1) {
+      throw new BadRequestException('Order status changed. Please refresh.');
+    }
 
     await this.audit.log({
       action: 'ORDER_STATUS_CHANGED',
@@ -309,16 +340,64 @@ export class OrdersService {
     await this.restaurantNotification.notifyRestaurant(orderId);
   }
 
-  private calculateDeliveryFee(distanceKm?: number): number {
-    const base = Number(process.env.DELIVERY_BASE_FEE ?? 30);
-    const perKm = Number(process.env.DELIVERY_PER_KM_FEE ?? 8);
-    const minimum = Number(process.env.DELIVERY_MINIMUM_FEE ?? 50);
-    const distance = distanceKm ?? 0;
-    return Math.max(minimum, base + distance * perKm);
+  private calculateDeliveryFee(): number {
+    // Demo-safe default: do not trust client-provided distance for pricing.
+    // Until server-side distance calculation is implemented, use a configured fixed fee.
+    return Number(process.env.DEMO_FIXED_DELIVERY_FEE ?? process.env.DELIVERY_MINIMUM_FEE ?? 50);
   }
 
-  private validateAdminStatusTransition(current: string, next: string): void {
-    const allowed: Record<string, string[]> = {
+  private async markRejectedOrderRefundRequired(
+    orderId: string,
+    currentStatus: string,
+    adminId: string,
+  ): Promise<void> {
+    const paidIntent = await this.prisma.paymentIntent.findFirst({
+      where: { orderId, status: 'PAID' },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    if (!paidIntent) {
+      throw new BadRequestException(
+        'Rejected order has no paid payment intent to refund.',
+      );
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      const orderUpdate = await tx.foodOrder.updateMany({
+        where: { id: orderId, status: currentStatus },
+        data: { status: 'REFUND_REQUIRED' },
+      });
+
+      if (orderUpdate.count !== 1) {
+        throw new BadRequestException('Order status changed. Please refresh.');
+      }
+
+      await tx.paymentIntent.update({
+        where: { id: paidIntent.id },
+        data: { status: 'REFUND_REQUIRED' },
+      });
+    });
+
+    await this.audit.log({
+      action: 'ORDER_STATUS_CHANGED',
+      actorId: adminId,
+      orderId,
+      before: { status: currentStatus },
+      after: {
+        status: 'REFUND_REQUIRED',
+        reason: 'REJECTED_BY_RESTAURANT',
+        paymentIntentId: paidIntent.id,
+      },
+    });
+
+    await this.customerNotification.notifyOrderStatusChange(
+      orderId,
+      'REFUND_REQUIRED',
+    );
+  }
+
+  private validateAdminStatusTransition(current: string, next: AdminOrderStatus): void {
+    const allowed: Record<string, AdminOrderStatus[]> = {
       CONFIRMED: [
         'RESTAURANT_NOTIFIED',
         'RESTAURANT_PREPARING',
