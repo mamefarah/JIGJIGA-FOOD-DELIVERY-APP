@@ -76,17 +76,28 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> with WidgetsBin
       final approvedUrl = paymentRes.data['approvedUrl'] as String?;
 
       if (approvedUrl != null) {
-        // Record the pending order BEFORE launching the URL so onResume can navigate (PRD §5.4)
-        _pendingOrderId = orderId;
-
         final uri = Uri.parse(approvedUrl);
-        if (await canLaunchUrl(uri)) {
-          // Backend verifies via polling — never trust redirect or app resume event
-          await launchUrl(uri, mode: LaunchMode.externalApplication);
-        }
 
         ref.read(cartProvider.notifier).clear();
-        if (mounted) context.go('/orders/$orderId/tracking');
+
+        // DEMO/DEBUG: MockEbirrAdapter returns mock-ebirr.local URLs which
+        // cannot be opened on a device. Show in-app simulation screen instead.
+        if (uri.host == 'mock-ebirr.local') {
+          if (mounted) {
+            context.go(
+              '/mock-payment',
+              extra: {'orderId': orderId, 'approvedUrl': approvedUrl},
+            );
+          }
+        } else {
+          // Production path: launch real eBirr URL in external browser/app.
+          // Backend verifies via polling — never trust redirect or app resume event.
+          _pendingOrderId = orderId;
+          if (await canLaunchUrl(uri)) {
+            await launchUrl(uri, mode: LaunchMode.externalApplication);
+          }
+          if (mounted) context.go('/orders/$orderId/tracking');
+        }
       } else {
         setState(() => _error = 'Payment initiation failed. Please try again.');
       }
