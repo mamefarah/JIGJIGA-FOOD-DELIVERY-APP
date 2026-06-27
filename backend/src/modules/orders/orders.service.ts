@@ -288,7 +288,7 @@ export class OrdersService {
     });
 
     await this.audit.log({
-      action: 'ADMIN_ORDER_STATUS_CHANGED',
+      action: 'ORDER_STATUS_CHANGED',
       actorId: adminId,
       orderId,
       before: { status: order.status },
