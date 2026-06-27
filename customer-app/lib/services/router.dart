@@ -8,7 +8,6 @@ import '../screens/cart_screen.dart';
 import '../screens/checkout_screen.dart';
 import '../screens/order_tracking_screen.dart';
 import '../screens/order_history_screen.dart';
-import '../screens/mock_payment_screen.dart';
 import 'auth_service.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
@@ -38,17 +37,6 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(path: '/cart', builder: (_, __) => const CartScreen()),
       GoRoute(path: '/checkout', builder: (_, __) => const CheckoutScreen()),
-      // DEMO/DEBUG: shown when MockEbirrAdapter returns a mock-ebirr.local URL
-      GoRoute(
-        path: '/mock-payment',
-        builder: (_, state) {
-          final extra = state.extra as Map<String, dynamic>? ?? {};
-          return MockPaymentScreen(
-            orderId: extra['orderId'] as String? ?? '',
-            approvedUrl: extra['approvedUrl'] as String? ?? '',
-          );
-        },
-      ),
       GoRoute(
         path: '/orders',
         builder: (_, __) => const OrderHistoryScreen(),

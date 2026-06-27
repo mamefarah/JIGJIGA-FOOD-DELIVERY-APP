@@ -17,7 +17,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> with WidgetsBin
   bool _loading = false;
   String? _error;
 
-  // Tracks the orderId after it is created so onResume can poll status (PRD §5.4)
+  // Tracks the orderId after it is created so onResume can navigate to tracking (PRD §5.4).
   String? _pendingOrderId;
 
   @override
@@ -34,8 +34,8 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> with WidgetsBin
   }
 
   /// Called when the app returns to foreground (PRD §5.4).
-  /// If payment was launched but we are still on this screen, navigate to
-  /// tracking so the polling loop there can show the verified status.
+  /// If a payment URL was launched but we are still on this screen, navigate
+  /// to tracking so the polling loop there can show the verified status.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && _pendingOrderId != null && mounted) {
@@ -71,33 +71,24 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> with WidgetsBin
       });
       final orderId = orderRes.data['orderId'] as String;
 
-      // 2. Initiate eBirr payment
-      final paymentRes = await dio.post('/payments/initiate', data: {'orderId': orderId});
+      // 2. Initiate eBirr payment — backend returns approvedUrl.
+      //    MockEbirrAdapter returns a backend-hosted demo page; LiveEbirrAdapter
+      //    will return the real eBirr redirect URL. Both use the same path below.
+      final paymentRes = await dio.post('/payments/orders/$orderId/initiate');
       final approvedUrl = paymentRes.data['approvedUrl'] as String?;
 
       if (approvedUrl != null) {
-        final uri = Uri.parse(approvedUrl);
-
         ref.read(cartProvider.notifier).clear();
 
-        // DEMO/DEBUG: MockEbirrAdapter returns mock-ebirr.local URLs which
-        // cannot be opened on a device. Show in-app simulation screen instead.
-        if (uri.host == 'mock-ebirr.local') {
-          if (mounted) {
-            context.go(
-              '/mock-payment',
-              extra: {'orderId': orderId, 'approvedUrl': approvedUrl},
-            );
-          }
-        } else {
-          // Production path: launch real eBirr URL in external browser/app.
-          // Backend verifies via polling — never trust redirect or app resume event.
-          _pendingOrderId = orderId;
-          if (await canLaunchUrl(uri)) {
-            await launchUrl(uri, mode: LaunchMode.externalApplication);
-          }
-          if (mounted) context.go('/orders/$orderId/tracking');
+        // Launch the payment URL in the system browser (works for both the
+        // backend-hosted mock page and the real eBirr redirect). The backend
+        // verifies payment via polling — never trust the redirect or app resume.
+        _pendingOrderId = orderId;
+        final uri = Uri.parse(approvedUrl);
+        if (await canLaunchUrl(uri)) {
+          await launchUrl(uri, mode: LaunchMode.externalApplication);
         }
+        if (mounted) context.go('/orders/$orderId/tracking');
       } else {
         setState(() => _error = 'Payment initiation failed. Please try again.');
       }

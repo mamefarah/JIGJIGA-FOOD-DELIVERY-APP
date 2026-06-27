@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { PaymentIntentService } from './payment-intent.service';
 import { PaymentVerificationWorker } from './payment-verification.worker';
 import { PaymentsController } from './payments.controller';
+import { MockPayController } from './mock-pay.controller';
 import { EbirrProviderPort } from './ebirr/ebirr-provider.port';
 import { MockEbirrAdapter } from './ebirr/mock-ebirr.adapter';
 import { KillSwitchModule } from '../kill-switch/kill-switch.module';
@@ -19,9 +20,10 @@ import { NotificationsModule } from '../notifications/notifications.module';
   providers: [
     PaymentIntentService,
     PaymentVerificationWorker,
-    { provide: EbirrProviderPort, useClass: MockEbirrAdapter },
+    MockEbirrAdapter,
+    { provide: EbirrProviderPort, useExisting: MockEbirrAdapter },
   ],
-  controllers: [PaymentsController],
+  controllers: [PaymentsController, MockPayController],
   exports: [PaymentIntentService, EbirrProviderPort],
 })
 export class PaymentsModule {}

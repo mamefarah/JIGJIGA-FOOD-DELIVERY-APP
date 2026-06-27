@@ -306,7 +306,11 @@ export class OrdersService {
     this.validateAdminStatusTransition(order.status, dto.status);
 
     if (dto.status === 'REJECTED_BY_RESTAURANT') {
-      await this.markRejectedOrderRefundRequired(orderId, order.status, adminId);
+      await this.markRejectedOrderRefundRequired(
+        orderId,
+        order.status,
+        adminId,
+      );
       return;
     }
 
@@ -344,7 +348,11 @@ export class OrdersService {
   private calculateDeliveryFee(): number {
     // Demo-safe default: do not trust client-provided distance for pricing.
     // Until server-side distance calculation is implemented, use a configured fixed fee.
-    return Number(process.env.DEMO_FIXED_DELIVERY_FEE ?? process.env.DELIVERY_MINIMUM_FEE ?? 50);
+    return Number(
+      process.env.DEMO_FIXED_DELIVERY_FEE ??
+        process.env.DELIVERY_MINIMUM_FEE ??
+        50,
+    );
   }
 
   private async markRejectedOrderRefundRequired(
@@ -397,7 +405,10 @@ export class OrdersService {
     );
   }
 
-  private validateAdminStatusTransition(current: string, next: AdminOrderStatus): void {
+  private validateAdminStatusTransition(
+    current: string,
+    next: AdminOrderStatus,
+  ): void {
     const allowed: Record<string, AdminOrderStatus[]> = {
       CONFIRMED: [
         'RESTAURANT_NOTIFIED',

@@ -61,35 +61,25 @@ jobs:
         working-directory: customer-app
         run: flutter analyze --no-fatal-infos
 
-      - name: Generate stub google-services.json
+      - name: Copy stub google-services.json
         working-directory: customer-app
-        run: |
-          mkdir -p android/app
-          cat > android/app/google-services.json << 'EOF'
-          {
-            "project_info": {
-              "project_number": "000000000000",
-              "project_id": "jigjiga-food-demo",
-              "storage_bucket": "jigjiga-food-demo.appspot.com"
-            },
-            "client": [
-              {
-                "client_info": {
-                  "mobilesdk_app_id": "1:000000000000:android:0000000000000000000000",
-                  "android_client_info": { "package_name": "com.example.jigjiga_customer" }
-                },
-                "oauth_client": [],
-                "api_key": [{ "current_key": "DEMO_STUB_KEY_NOT_FOR_PRODUCTION" }],
-                "services": { "appinvite_service": { "other_platform_oauth_client": [] } }
-              }
-            ],
-            "configuration_version": "1"
-          }
-          EOF
+        run: cp android/app/google-services.json.example android/app/google-services.json
 
       - name: Generate Android project structure
         working-directory: customer-app
         run: flutter create --no-pub --platforms=android --project-name jigjiga_customer .
+
+      - name: Patch geolocator_android for Flutter 3.22+ Gradle compatibility
+        # geolocator_android-4.6.x uses flutter.compileSdkVersion which is not
+        # available in Flutter 3.22+'s Kotlin-based Gradle plugin. Patch the
+        # cached build.gradle to use hard-coded SDK versions instead.
+        run: |
+          find "$HOME/.pub-cache" -path "*/geolocator_android-*/android/build.gradle" -exec \
+            sed -i \
+              -e 's/compileSdkVersion flutter\.compileSdkVersion/compileSdkVersion 35/g' \
+              -e 's/targetSdkVersion flutter\.targetSdkVersion/targetSdkVersion 35/g' \
+              -e 's/minSdkVersion flutter\.minSdkVersion/minSdkVersion 21/g' \
+            {} \;
 
       - name: Ensure Maps API key in AndroidManifest
         working-directory: customer-app
@@ -110,7 +100,7 @@ jobs:
         working-directory: customer-app
         run: flutter build apk --debug --no-pub --dart-define=APP_ENV=demo --dart-define=ALLOW_MOCK_PAYMENT=true
 
-      - name: Upload customer APK
+      - name: Upload customer APK (debug)
         uses: actions/upload-artifact@v4
         with:
           name: customer-app-debug
@@ -142,35 +132,25 @@ jobs:
         working-directory: rider-app
         run: flutter analyze --no-fatal-infos
 
-      - name: Generate stub google-services.json
+      - name: Copy stub google-services.json
         working-directory: rider-app
-        run: |
-          mkdir -p android/app
-          cat > android/app/google-services.json << 'EOF'
-          {
-            "project_info": {
-              "project_number": "000000000000",
-              "project_id": "jigjiga-rider-demo",
-              "storage_bucket": "jigjiga-rider-demo.appspot.com"
-            },
-            "client": [
-              {
-                "client_info": {
-                  "mobilesdk_app_id": "1:000000000000:android:1111111111111111111111",
-                  "android_client_info": { "package_name": "com.example.jigjiga_rider" }
-                },
-                "oauth_client": [],
-                "api_key": [{ "current_key": "DEMO_STUB_KEY_NOT_FOR_PRODUCTION" }],
-                "services": { "appinvite_service": { "other_platform_oauth_client": [] } }
-              }
-            ],
-            "configuration_version": "1"
-          }
-          EOF
+        run: cp android/app/google-services.json.example android/app/google-services.json
 
       - name: Generate Android project structure
         working-directory: rider-app
         run: flutter create --no-pub --platforms=android --project-name jigjiga_rider .
+
+      - name: Patch geolocator_android for Flutter 3.22+ Gradle compatibility
+        # geolocator_android-4.6.x uses flutter.compileSdkVersion which is not
+        # available in Flutter 3.22+'s Kotlin-based Gradle plugin. Patch the
+        # cached build.gradle to use hard-coded SDK versions instead.
+        run: |
+          find "$HOME/.pub-cache" -path "*/geolocator_android-*/android/build.gradle" -exec \
+            sed -i \
+              -e 's/compileSdkVersion flutter\.compileSdkVersion/compileSdkVersion 35/g' \
+              -e 's/targetSdkVersion flutter\.targetSdkVersion/targetSdkVersion 35/g' \
+              -e 's/minSdkVersion flutter\.minSdkVersion/minSdkVersion 21/g' \
+            {} \;
 
       - name: Ensure Maps API key in AndroidManifest
         working-directory: rider-app
@@ -191,7 +171,7 @@ jobs:
         working-directory: rider-app
         run: flutter build apk --debug --no-pub
 
-      - name: Upload rider APK
+      - name: Upload rider APK (debug)
         uses: actions/upload-artifact@v4
         with:
           name: rider-app-debug

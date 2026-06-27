@@ -20,9 +20,15 @@ const prisma = new PrismaClient();
 
 async function main() {
   // ── Feature Flags ──────────────────────────────────────────────────────────
-  // Enabled for demo/dev. Production default should remain false until each
-  // feature is validated on staging with real integrations.
-  console.log('Seeding feature flags (all ENABLED for demo)...');
+  // Flags are ENABLED when DEMO_MODE=true or NODE_ENV is not 'production'.
+  // Production default is false. Use `npm run demo:reset` or set DEMO_MODE=true
+  // to enable all flags for local development and internal testing.
+  const demoMode =
+    process.env.DEMO_MODE === 'true' ||
+    (process.env.NODE_ENV !== 'production' && process.env.NODE_ENV != null);
+  console.log(
+    `Seeding feature flags (${demoMode ? 'ENABLED for demo/dev' : 'DISABLED — production defaults'})...`,
+  );
   const flags = [
     { name: 'FOOD_DELIVERY_ENABLED', description: 'Master switch for food-delivery module' },
     { name: 'EBIRR_PAYMENT_ENABLED', description: 'Allow eBirr payment initiation' },
@@ -33,8 +39,8 @@ async function main() {
   for (const flag of flags) {
     await prisma.featureFlag.upsert({
       where: { name: flag.name },
-      update: { isEnabled: true },
-      create: { name: flag.name, isEnabled: true, description: flag.description },
+      update: { isEnabled: demoMode },
+      create: { name: flag.name, isEnabled: demoMode, description: flag.description },
     });
   }
 

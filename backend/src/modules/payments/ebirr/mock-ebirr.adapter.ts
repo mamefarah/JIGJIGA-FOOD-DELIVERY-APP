@@ -36,9 +36,11 @@ export class MockEbirrAdapter extends EbirrProviderPort {
       `[MOCK] Initiated payment ref=${ref} orderId=${input.orderId}`,
     );
 
+    const baseUrl =
+      process.env.MOCK_PAYMENT_BASE_URL ?? 'http://localhost:3000';
     return Promise.resolve({
       providerRef: ref,
-      approvedUrl: `https://mock-ebirr.local/pay?ref=${ref}`,
+      approvedUrl: `${baseUrl}/api/v1/payments/mock-pay?ref=${ref}`,
       expiresAt: new Date(Date.now() + 30 * 60 * 1000),
     });
   }
