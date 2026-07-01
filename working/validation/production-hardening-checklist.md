@@ -30,14 +30,14 @@ Legend: ✅ Done | 🔄 In progress | ⬜ Pending | ❌ Blocked
 | B1 | Stop using JS float for money | ⬜ Pending — `Number(item.price)` in orders.service.ts |
 | B2 | Use Prisma Decimal consistently | ⬜ Pending |
 | B3 | Snapshot commission rate per order | ⬜ Pending — hardcoded 0.08 in triggerUnitEconomics |
-| B4 | Use restaurant.commissionRate instead of hardcoded 0.08 | ⬜ Pending |
-| B5 | Snapshot rider pay, service fee, payment fee assumptions | ⬜ Pending |
+| B4 | Use restaurant.commissionRate instead of hardcoded 0.08 | ✅ Done — triggerUnitEconomics now fetches restaurant.commissionRate | iter-2 |
+| B5 | Snapshot rider pay, service fee, payment fee assumptions | ⬜ Pending — needs schema migration |
 
 ## C. Concurrency and Data Integrity
 
 | # | Fix | Status | Commit |
 |---|-----|--------|--------|
-| C1 | Wrap order creation + audit in prisma.$transaction() | ⬜ Pending |
+| C1 | Wrap order creation + audit in prisma.$transaction() | ✅ Done — createOrder uses $transaction; AuditService.log accepts optional TxClient | iter-2 |
 | C2 | Rider assignment atomic (already uses updateMany) | ✅ Already done |
 | C3 | Rider status updates atomic and transition-safe | ✅ Already done (validateStatusTransition + updateMany) |
 | C4 | Strengthen payment/refund idempotency | ⬜ Review needed |
@@ -71,3 +71,4 @@ Legend: ✅ Done | 🔄 In progress | ⬜ Pending | ❌ Blocked
 | Iteration | Focus | Tests | Build | Lint |
 |-----------|-------|-------|-------|------|
 | 1 | Auth hardening (rate limit, helmet, RIDER block, FCM DTO) | 38/38 ✅ | ✅ | ✅ |
+| 2 | Financial: restaurant.commissionRate; order creation transaction | 38/38 ✅ | ✅ | ✅ |

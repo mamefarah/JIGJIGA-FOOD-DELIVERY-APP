@@ -86,27 +86,34 @@ export class OrdersService {
     const totalAmount = subtotal + deliveryFee;
     const orderNumber = `JFD-${Date.now()}`;
 
-    const order = await this.prisma.foodOrder.create({
-      data: {
-        orderNumber,
-        customerId: customer.id,
-        restaurantId: dto.restaurantId,
-        status: 'PENDING_PAYMENT',
-        deliveryAddress: dto.deliveryAddress,
-        deliveryLat: dto.deliveryLat,
-        deliveryLng: dto.deliveryLng,
-        subtotal,
-        deliveryFee,
-        totalAmount,
-        notes: dto.notes,
-        items: { create: orderItems },
-      },
-    });
-
-    await this.audit.log({
-      action: 'ORDER_CREATED',
-      orderId: order.id,
-      after: { status: 'PENDING_PAYMENT', totalAmount, orderNumber },
+    // Wrap order creation and audit log in one transaction so a failed audit
+    // does not leave a phantom order with no history.
+    const order = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.foodOrder.create({
+        data: {
+          orderNumber,
+          customerId: customer.id,
+          restaurantId: dto.restaurantId,
+          status: 'PENDING_PAYMENT',
+          deliveryAddress: dto.deliveryAddress,
+          deliveryLat: dto.deliveryLat,
+          deliveryLng: dto.deliveryLng,
+          subtotal,
+          deliveryFee,
+          totalAmount,
+          notes: dto.notes,
+          items: { create: orderItems },
+        },
+      });
+      await this.audit.log(
+        {
+          action: 'ORDER_CREATED',
+          orderId: created.id,
+          after: { status: 'PENDING_PAYMENT', totalAmount, orderNumber },
+        },
+        tx,
+      );
+      return created;
     });
 
     return { orderId: order.id, orderNumber };
@@ -444,12 +451,17 @@ export class OrdersService {
   private async triggerUnitEconomics(orderId: string): Promise<void> {
     const order = await this.prisma.foodOrder.findUnique({
       where: { id: orderId },
-      include: { paymentIntents: { orderBy: { createdAt: 'desc' }, take: 1 } },
+      include: {
+        paymentIntents: { orderBy: { createdAt: 'desc' }, take: 1 },
+        // Fetch restaurant so we use its actual commission rate, not a hardcoded default.
+        restaurant: { select: { commissionRate: true } },
+      },
     });
     if (!order) return;
 
     const deliveryFee = Number(order.deliveryFee);
-    const restaurantCommission = Number(order.subtotal) * 0.08;
+    const commissionRate = Number(order.restaurant.commissionRate);
+    const restaurantCommission = Number(order.subtotal) * commissionRate;
     const riderPay = Number(process.env.RIDER_BASE_PAY ?? 25);
     const ebirrCost = Number(order.totalAmount) * 0.015;
     const mapApiCost = Number(process.env.MAP_API_COST_PER_ORDER ?? 0.5);
