@@ -61,9 +61,16 @@ jobs:
         working-directory: customer-app
         run: flutter analyze --no-fatal-infos
 
-      - name: Copy stub google-services.json
+      - name: Set up google-services.json
         working-directory: customer-app
-        run: cp android/app/google-services.json.example android/app/google-services.json
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            echo "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+          else
+            cp android/app/google-services.json.example android/app/google-services.json
+          fi
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.FIREBASE_CUSTOMER_GOOGLE_SERVICES_JSON }}
 
       - name: Generate Android project structure
         working-directory: customer-app
@@ -151,9 +158,16 @@ jobs:
         working-directory: rider-app
         run: flutter analyze --no-fatal-infos
 
-      - name: Copy stub google-services.json
+      - name: Set up google-services.json
         working-directory: rider-app
-        run: cp android/app/google-services.json.example android/app/google-services.json
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            echo "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+          else
+            cp android/app/google-services.json.example android/app/google-services.json
+          fi
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.FIREBASE_RIDER_GOOGLE_SERVICES_JSON }}
 
       - name: Generate Android project structure
         working-directory: rider-app

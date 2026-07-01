@@ -1,24 +1,33 @@
-// DEMO/DEBUG: Firebase init is wrapped in try-catch so the app runs even
-// without a valid google-services.json. Push notifications are not required
-// for the Mock APK Sprint internal demo.
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'services/router.dart';
 
+final _scaffoldMessengerKey = GlobalKey<ScaffoldMessengerState>();
+
 @pragma('vm:entry-point')
 Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
-  // DEMO/DEBUG: background handler stub — FCM not required for internal demo.
+  await Firebase.initializeApp();
 }
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  // DEMO/DEBUG: Firebase may fail if google-services.json is a stub.
-  // App continues without push notifications in that case.
   try {
     await Firebase.initializeApp();
     FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
+    FirebaseMessaging.onMessage.listen((message) {
+      final notification = message.notification;
+      if (notification != null) {
+        _scaffoldMessengerKey.currentState?.showSnackBar(
+          SnackBar(
+            content: Text('${notification.title}: ${notification.body}'),
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 4),
+          ),
+        );
+      }
+    });
   } catch (_) {
     debugPrint('[DEMO] Firebase init skipped — push notifications disabled.');
   }
@@ -33,6 +42,7 @@ class JigjigaRiderApp extends ConsumerWidget {
     final router = ref.watch(riderRouterProvider);
     return MaterialApp.router(
       title: 'Jigjiga Rider',
+      scaffoldMessengerKey: _scaffoldMessengerKey,
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF1565C0)),
         useMaterial3: true,
