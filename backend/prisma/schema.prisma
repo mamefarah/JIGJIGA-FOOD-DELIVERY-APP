@@ -363,18 +363,19 @@ model KillSwitchHistory {
 // ─── Unit Economics ───────────────────────────────────────────────────────────
 
 model UnitEconomics {
-  id                   String   @id @default(uuid())
-  orderId              String   @unique
-  deliveryFee          Decimal  @db.Decimal(10, 2)
-  restaurantCommission Decimal  @db.Decimal(10, 2)
-  riderPay             Decimal  @db.Decimal(10, 2)
-  serviceFee           Decimal  @db.Decimal(10, 2)
-  ebirrTransactionCost Decimal  @db.Decimal(10, 2)
-  mapApiCost           Decimal  @db.Decimal(10, 2)
-  refundCostAllocation Decimal  @default(0) @db.Decimal(10, 2)
-  supportCostAllocation Decimal @default(0) @db.Decimal(10, 2)
-  contributionMargin   Decimal  @db.Decimal(10, 2)
-  calculatedAt         DateTime @default(now())
+  id                    String   @id @default(uuid())
+  orderId               String   @unique
+  deliveryFee           Decimal  @db.Decimal(10, 2)
+  restaurantCommission  Decimal  @db.Decimal(10, 2)
+  appliedCommissionRate Decimal  @default(0) @db.Decimal(5, 4)
+  riderPay              Decimal  @db.Decimal(10, 2)
+  serviceFee            Decimal  @db.Decimal(10, 2)
+  ebirrTransactionCost  Decimal  @db.Decimal(10, 2)
+  mapApiCost            Decimal  @db.Decimal(10, 2)
+  refundCostAllocation  Decimal  @default(0) @db.Decimal(10, 2)
+  supportCostAllocation Decimal  @default(0) @db.Decimal(10, 2)
+  contributionMargin    Decimal  @db.Decimal(10, 2)
+  calculatedAt          DateTime @default(now())
 
   order FoodOrder @relation(fields: [orderId], references: [id])
 }

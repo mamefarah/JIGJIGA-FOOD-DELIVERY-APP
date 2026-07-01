@@ -481,11 +481,12 @@ export class OrdersService {
 
     await this.prisma.unitEconomics.upsert({
       where: { orderId },
-      update: { contributionMargin },
+      update: { contributionMargin, appliedCommissionRate: commissionRate },
       create: {
         orderId,
         deliveryFee,
         restaurantCommission,
+        appliedCommissionRate: commissionRate,
         riderPay,
         serviceFee,
         ebirrTransactionCost: ebirrCost,
