@@ -1,0 +1,41 @@
+# Staging override — use with:
+#   docker compose -f docker-compose.yml -f docker-compose.staging.yml up -d
+#
+# All secrets must be provided via environment variables on the host.
+# Never commit real credentials here. See .env.staging.example for required vars.
+
+services:
+  postgres:
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports: []
+
+  backend:
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
+      PORT: 3000
+      DEMO_MODE: "false"
+      DELIVERY_MINIMUM_FEE: ${DELIVERY_MINIMUM_FEE:-50}
+      RIDER_BASE_PAY: ${RIDER_BASE_PAY:-25}
+      MAP_API_COST_PER_ORDER: ${MAP_API_COST_PER_ORDER:-0.5}
+      ADMIN_CONTACT_PHONE: ${ADMIN_CONTACT_PHONE}
+      FIREBASE_SERVICE_ACCOUNT_JSON: ${FIREBASE_SERVICE_ACCOUNT_JSON:-}
+      SWAGGER_ENABLED: "false"
+      # eBirr: keep mock until live integration confirmed in writing (see PILOT_BLOCKERS.md P0 #1)
+      MOCK_EBIRR_DEFAULT_STATUS: ${MOCK_EBIRR_DEFAULT_STATUS:-PAID}
+      MOCK_PAYMENT_BASE_URL: ${MOCK_PAYMENT_BASE_URL}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+  admin-portal:
+    restart: unless-stopped

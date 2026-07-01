@@ -67,7 +67,7 @@ jobs:
 
       - name: Generate Android project structure
         working-directory: customer-app
-        run: flutter create --no-pub --platforms=android --project-name jigjiga_customer .
+        run: flutter create --no-pub --platforms=android --org com.jigjigafood --project-name jigjiga_customer .
 
       - name: Patch geolocator_android for Flutter 3.22+ Gradle compatibility
         # geolocator_android-4.6.x uses flutter.compileSdkVersion which is not
@@ -157,7 +157,7 @@ jobs:
 
       - name: Generate Android project structure
         working-directory: rider-app
-        run: flutter create --no-pub --platforms=android --project-name jigjiga_rider .
+        run: flutter create --no-pub --platforms=android --org com.jigjigafood --project-name jigjiga_rider .
 
       - name: Patch geolocator_android for Flutter 3.22+ Gradle compatibility
         # geolocator_android-4.6.x uses flutter.compileSdkVersion which is not
