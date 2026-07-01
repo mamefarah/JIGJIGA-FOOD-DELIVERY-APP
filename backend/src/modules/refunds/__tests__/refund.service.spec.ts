@@ -121,7 +121,9 @@ describe('RefundService', () => {
   it('rejects refund when payment intent has zero amount (D8)', async () => {
     mockPrisma.foodOrder.findUnique.mockResolvedValue({
       ...paidOrder,
-      paymentIntents: [{ id: 'intent-zero', providerRef: 'REF-000', amount: 0 }],
+      paymentIntents: [
+        { id: 'intent-zero', providerRef: 'REF-000', amount: 0 },
+      ],
     });
     await expect(
       service.initiateRefund('order-1', 'admin-1', 'reason'),
