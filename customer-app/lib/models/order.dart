@@ -46,7 +46,7 @@ class OrderDetail extends OrderSummary {
   final double deliveryFee;
   final double subtotal;
   final String deliveryAddress;
-  final String? approvedUrl;
+  final String? checkoutUrl;
 
   const OrderDetail({
     required super.id,
@@ -59,7 +59,7 @@ class OrderDetail extends OrderSummary {
     required this.deliveryFee,
     required this.subtotal,
     required this.deliveryAddress,
-    this.approvedUrl,
+    this.checkoutUrl,
   });
 
   factory OrderDetail.fromJson(Map<String, dynamic> json) {
@@ -77,7 +77,7 @@ class OrderDetail extends OrderSummary {
       deliveryFee: (json['deliveryFee'] as num).toDouble(),
       subtotal: (json['subtotal'] as num).toDouble(),
       deliveryAddress: json['deliveryAddress'] as String,
-      approvedUrl: (json['paymentIntents'] as List<dynamic>?)
+      checkoutUrl: (json['paymentIntents'] as List<dynamic>?)
           ?.firstOrNull
           .toString(),
     );
