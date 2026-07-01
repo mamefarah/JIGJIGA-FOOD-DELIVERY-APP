@@ -1,0 +1,12 @@
+# Environment files with real credentials — never commit these
+.env.staging
+.env.production
+.env.local
+
+# Docker volumes
+postgres_data/
+
+# OS / editor
+.DS_Store
+.idea/
+*.swp
