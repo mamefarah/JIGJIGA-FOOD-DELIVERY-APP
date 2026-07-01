@@ -3,7 +3,9 @@ import { PrismaService } from '../../prisma.service';
 
 export const FLAGS = {
   FOOD_DELIVERY_ENABLED: 'FOOD_DELIVERY_ENABLED',
-  EBIRR_PAYMENT_ENABLED: 'EBIRR_PAYMENT_ENABLED',
+  PAYMENT_ENABLED: 'PAYMENT_ENABLED',
+  /** @deprecated use PAYMENT_ENABLED */
+  EBIRR_PAYMENT_ENABLED: 'PAYMENT_ENABLED',
   GPS_TRACKING_ENABLED: 'GPS_TRACKING_ENABLED',
   REFUND_FLOW_ENABLED: 'REFUND_FLOW_ENABLED',
   RESTAURANT_NOTIFICATION_ENABLED: 'RESTAURANT_NOTIFICATION_ENABLED',
@@ -14,7 +16,7 @@ export type FlagName = (typeof FLAGS)[keyof typeof FLAGS];
 const FLAG_USER_MESSAGES: Record<FlagName, string> = {
   FOOD_DELIVERY_ENABLED:
     'Food delivery is temporarily unavailable. Please try again later.',
-  EBIRR_PAYMENT_ENABLED:
+  PAYMENT_ENABLED:
     'Online payment is temporarily unavailable. Existing orders continue normally.',
   GPS_TRACKING_ENABLED: 'GPS tracking is temporarily unavailable.',
   REFUND_FLOW_ENABLED:
@@ -59,7 +61,8 @@ export class FeatureFlagsService {
   }
 
   async seedRequiredFlags(): Promise<void> {
-    for (const flag of Object.values(FLAGS)) {
+    const allFlags = [...new Set(Object.values(FLAGS))];
+    for (const flag of allFlags) {
       await this.prisma.featureFlag.upsert({
         where: { name: flag },
         update: {},

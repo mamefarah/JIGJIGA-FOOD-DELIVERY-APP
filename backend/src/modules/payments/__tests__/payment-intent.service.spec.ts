@@ -9,7 +9,7 @@ import { PrismaService } from '../../../prisma.service';
 import { AuditService } from '../../audit/audit.service';
 import { KillSwitchService } from '../../kill-switch/kill-switch.service';
 import { FeatureFlagsService } from '../../feature-flags/feature-flags.service';
-import { EbirrProviderPort } from '../ebirr/ebirr-provider.port';
+import { PaymentProviderPort } from '../providers/payment-provider.port';
 
 const mockPrisma = {
   foodOrder: { findUnique: jest.fn(), update: jest.fn() },
@@ -22,15 +22,16 @@ const mockPrisma = {
   $transaction: jest.fn(),
 };
 
-const mockProvider: Partial<EbirrProviderPort> = {
+const mockProvider: Partial<PaymentProviderPort> = {
   initiatePayment: jest.fn().mockResolvedValue({
     providerRef: 'REF-001',
-    approvedUrl: 'https://ebirr.mock/pay',
+    checkoutUrl: 'https://chapa.mock/pay',
     expiresAt: new Date(Date.now() + 30 * 60 * 1000),
   }),
 };
 
 const mockKillSwitch = {
+  requirePaymentActive: jest.fn().mockResolvedValue(undefined),
   requireEbirrActive: jest.fn().mockResolvedValue(undefined),
 };
 const mockFlags = { requireEnabled: jest.fn().mockResolvedValue(undefined) };
@@ -41,11 +42,14 @@ describe('PaymentIntentService', () => {
 
   beforeEach(async () => {
     jest.resetAllMocks();
+    mockKillSwitch.requirePaymentActive = jest
+      .fn()
+      .mockResolvedValue(undefined);
     mockKillSwitch.requireEbirrActive = jest.fn().mockResolvedValue(undefined);
     mockFlags.requireEnabled = jest.fn().mockResolvedValue(undefined);
     (mockProvider.initiatePayment as jest.Mock).mockResolvedValue({
       providerRef: 'REF-001',
-      approvedUrl: 'https://ebirr.mock/pay',
+      checkoutUrl: 'https://chapa.mock/pay',
       expiresAt: new Date(Date.now() + 30 * 60 * 1000),
     });
     mockAudit.log = jest.fn().mockResolvedValue(undefined);
@@ -53,7 +57,7 @@ describe('PaymentIntentService', () => {
       providers: [
         PaymentIntentService,
         { provide: PrismaService, useValue: mockPrisma },
-        { provide: EbirrProviderPort, useValue: mockProvider },
+        { provide: PaymentProviderPort, useValue: mockProvider },
         { provide: KillSwitchService, useValue: mockKillSwitch },
         { provide: FeatureFlagsService, useValue: mockFlags },
         { provide: AuditService, useValue: mockAudit },
@@ -69,14 +73,21 @@ describe('PaymentIntentService', () => {
       id: orderId,
       status: 'PENDING_PAYMENT',
       totalAmount: 120,
-      customer: { userId: customerId },
+      customer: {
+        userId: customerId,
+        user: {
+          name: 'Test User',
+          email: 'test@example.com',
+          phone: '+251900000000',
+        },
+      },
     };
 
     it('returns existing active intent without calling provider', async () => {
       mockPrisma.foodOrder.findUnique.mockResolvedValue(baseOrder);
       mockPrisma.paymentIntent.findFirst.mockResolvedValue({
         id: 'existing-intent',
-        approvedUrl: 'https://ebirr.mock/pay?existing',
+        approvedUrl: 'https://chapa.mock/pay?existing',
         status: 'AWAITING_VERIFICATION',
       });
 
@@ -109,13 +120,16 @@ describe('PaymentIntentService', () => {
       const result = await service.initiatePayment(orderId, customerId);
 
       expect(mockProvider.initiatePayment).toHaveBeenCalledTimes(1);
-      expect(result.approvedUrl).toBe('https://ebirr.mock/pay');
+      expect(result.checkoutUrl).toBe('https://chapa.mock/pay');
     });
 
     it('rejects if order belongs to different customer', async () => {
       mockPrisma.foodOrder.findUnique.mockResolvedValue({
         ...baseOrder,
-        customer: { userId: 'other-user' },
+        customer: {
+          userId: 'other-user',
+          user: { name: 'Other', email: null, phone: null },
+        },
       });
       await expect(
         service.initiatePayment(orderId, customerId),
@@ -123,8 +137,8 @@ describe('PaymentIntentService', () => {
     });
 
     it('rejects when kill switch is active', async () => {
-      mockKillSwitch.requireEbirrActive.mockRejectedValue(
-        new ServiceUnavailableException('eBirr unavailable'),
+      mockKillSwitch.requirePaymentActive.mockRejectedValue(
+        new ServiceUnavailableException('Payment unavailable'),
       );
       await expect(
         service.initiatePayment(orderId, customerId),
@@ -151,7 +165,7 @@ describe('PaymentIntentService', () => {
       mockPrisma.foodOrder.findUnique.mockResolvedValue(baseOrder);
       mockPrisma.paymentIntent.findFirst.mockResolvedValue({
         id: 'existing-intent',
-        approvedUrl: 'https://ebirr.mock/pay?ref=MOCK-001',
+        approvedUrl: 'https://chapa.mock/pay?ref=MOCK-001',
         status: 'PENDING_PAYMENT',
       });
 
