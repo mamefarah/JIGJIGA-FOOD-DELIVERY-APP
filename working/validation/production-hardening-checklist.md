@@ -20,15 +20,15 @@ Legend: ✅ Done | 🔄 In progress | ⬜ Pending | ❌ Blocked
 | A7 | Phone format validation in RegisterDto | ✅ Done — @Matches E.164-compatible regex | iter-1 |
 | A8 | Rider application/approval flow (full impl) | ⬜ TODO stub only — admin must create rider accounts manually for MVP |
 | A9 | Email/phone verification stubs | ⬜ TODO comment added to RegisterDto; full impl post-pilot |
-| A10 | Payment route rate limiting | ⬜ Pending |
-| A11 | Refund route rate limiting | ⬜ Pending |
+| A10 | Payment route rate limiting | ✅ Done — @Throttle 5/60s on POST /payments/orders/:id/initiate | iter-6 |
+| A11 | Refund route rate limiting | ✅ Done — @Throttle 5/60s on POST /refunds/:orderId | iter-6 |
 
 ## B. Financial Correctness
 
 | # | Fix | Status | Commit |
 |---|-----|--------|--------|
-| B1 | Stop using JS float for money | ⬜ Pending — `Number(item.price)` in orders.service.ts |
-| B2 | Use Prisma Decimal consistently | ⬜ Pending |
+| B1 | Stop using JS float for money | ✅ Done — integer centimes arithmetic in orders.service.ts createOrder | iter-6 |
+| B2 | Use Prisma Decimal consistently | ✅ Done — unitPrice/totalPrice/subtotal computed via centimes, stored as Decimal-safe values | iter-6 |
 | B3 | Snapshot commission rate per order | ⬜ Pending — hardcoded 0.08 in triggerUnitEconomics |
 | B4 | Use restaurant.commissionRate instead of hardcoded 0.08 | ✅ Done — triggerUnitEconomics now fetches restaurant.commissionRate | iter-2 |
 | B5 | Snapshot rider pay, service fee, payment fee assumptions | ⬜ Pending — needs schema migration |
@@ -56,7 +56,7 @@ Legend: ✅ Done | 🔄 In progress | ⬜ Pending | ❌ Blocked
 | D7 | Concurrent rider assignment succeeds only once | ✅ Done — updateMany WHERE riderId IS NULL is atomic (pre-existing pattern) | pre-existing |
 | D8 | Refund cannot exceed paid amount | ⬜ Pending — covered partially in refund.service.spec |
 | D9 | Disabled/closed restaurant cannot receive orders | ✅ Done — tests for isOpen=false and isActive=false | iter-4 |
-| D10 | RIDER self-registration blocked at public endpoint | ⬜ Pending — behaviour locked in service; auth controller test TBD |
+| D10 | RIDER self-registration blocked at public endpoint | ✅ Done — auth.service.spec: 4 tests confirming role=CUSTOMER, no riderProfile, ConflictException, JWT returned | iter-7 |
 
 ## E. Documentation
 
@@ -75,3 +75,5 @@ Legend: ✅ Done | 🔄 In progress | ⬜ Pending | ❌ Blocked
 | 3 | DB indexes: FoodOrder(3) + AuditLog(2) + schema migration | 38/38 ✅ | ✅ | ✅ |
 | 4 | Orders service tests: 13 new cases (ownership, cross-rest, transitions) | 51/51 ✅ | ✅ | ✅ |
 | 5 | README.md: full product doc (arch, setup, env vars, security, limitations) | n/a | n/a | n/a |
+| 6 | Float fix (B1/B2): centimes arithmetic; payment+refund rate limit (A10/A11) | 51/51 ✅ | ✅ | ✅ |
+| 7 | Auth spec (D10): 4 tests for RIDER block, role=CUSTOMER, conflict, JWT | 55/55 ✅ | ✅ | ✅ |
