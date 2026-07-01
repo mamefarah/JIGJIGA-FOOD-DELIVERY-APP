@@ -31,7 +31,7 @@ Legend: ✅ Done | 🔄 In progress | ⬜ Pending | ❌ Blocked
 | B2 | Use Prisma Decimal consistently | ✅ Done — unitPrice/totalPrice/subtotal computed via centimes, stored as Decimal-safe values | iter-6 |
 | B3 | Snapshot commission rate per order | ✅ Done — appliedCommissionRate Decimal(5,4) column added to UnitEconomics; migration 20260701000100 | iter-8 |
 | B4 | Use restaurant.commissionRate instead of hardcoded 0.08 | ✅ Done — triggerUnitEconomics now fetches restaurant.commissionRate | iter-2 |
-| B5 | Snapshot rider pay, service fee, payment fee assumptions | ⬜ Pending — needs schema migration |
+| B5 | Snapshot rider pay, service fee, payment fee assumptions | 🔄 Partial — riderPay/serviceFee/ebirrTransactionCost/mapApiCost amounts stored; appliedCommissionRate stored; eBirr/service fee rates (0.015/0.05) still hardcoded, not column-snapshotted |
 
 ## C. Concurrency and Data Integrity
 
