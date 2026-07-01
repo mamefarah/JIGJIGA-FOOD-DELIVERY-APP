@@ -68,45 +68,57 @@ export class OrdersService {
       );
     }
 
-    let subtotal = 0;
+    // Use integer minor-unit arithmetic to avoid IEEE-754 accumulation errors.
+    // ETB has 2 decimal places; multiply to centimes, sum as integers, divide back.
+    let subtotalCentimes = 0;
     const orderItems = dto.items.map((cartItem) => {
       const item = menuItems.find((m) => m.id === cartItem.menuItemId)!;
-      const totalPrice = Number(item.price) * cartItem.quantity;
-      subtotal += totalPrice;
+      const unitCentimes = Math.round(Number(item.price) * 100);
+      const itemTotalCentimes = unitCentimes * cartItem.quantity;
+      subtotalCentimes += itemTotalCentimes;
       return {
         menuItemId: item.id,
         name: item.name,
         quantity: cartItem.quantity,
-        unitPrice: Number(item.price),
-        totalPrice,
+        unitPrice: unitCentimes / 100,
+        totalPrice: itemTotalCentimes / 100,
       };
     });
 
+    const subtotal = subtotalCentimes / 100;
     const deliveryFee = this.calculateDeliveryFee();
-    const totalAmount = subtotal + deliveryFee;
+    const totalAmount =
+      Math.round(subtotalCentimes + Math.round(deliveryFee * 100)) / 100;
     const orderNumber = `JFD-${Date.now()}`;
 
-    const order = await this.prisma.foodOrder.create({
-      data: {
-        orderNumber,
-        customerId: customer.id,
-        restaurantId: dto.restaurantId,
-        status: 'PENDING_PAYMENT',
-        deliveryAddress: dto.deliveryAddress,
-        deliveryLat: dto.deliveryLat,
-        deliveryLng: dto.deliveryLng,
-        subtotal,
-        deliveryFee,
-        totalAmount,
-        notes: dto.notes,
-        items: { create: orderItems },
-      },
-    });
-
-    await this.audit.log({
-      action: 'ORDER_CREATED',
-      orderId: order.id,
-      after: { status: 'PENDING_PAYMENT', totalAmount, orderNumber },
+    // Wrap order creation and audit log in one transaction so a failed audit
+    // does not leave a phantom order with no history.
+    const order = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.foodOrder.create({
+        data: {
+          orderNumber,
+          customerId: customer.id,
+          restaurantId: dto.restaurantId,
+          status: 'PENDING_PAYMENT',
+          deliveryAddress: dto.deliveryAddress,
+          deliveryLat: dto.deliveryLat,
+          deliveryLng: dto.deliveryLng,
+          subtotal,
+          deliveryFee,
+          totalAmount,
+          notes: dto.notes,
+          items: { create: orderItems },
+        },
+      });
+      await this.audit.log(
+        {
+          action: 'ORDER_CREATED',
+          orderId: created.id,
+          after: { status: 'PENDING_PAYMENT', totalAmount, orderNumber },
+        },
+        tx,
+      );
+      return created;
     });
 
     return { orderId: order.id, orderNumber };
@@ -444,12 +456,17 @@ export class OrdersService {
   private async triggerUnitEconomics(orderId: string): Promise<void> {
     const order = await this.prisma.foodOrder.findUnique({
       where: { id: orderId },
-      include: { paymentIntents: { orderBy: { createdAt: 'desc' }, take: 1 } },
+      include: {
+        paymentIntents: { orderBy: { createdAt: 'desc' }, take: 1 },
+        // Fetch restaurant so we use its actual commission rate, not a hardcoded default.
+        restaurant: { select: { commissionRate: true } },
+      },
     });
     if (!order) return;
 
     const deliveryFee = Number(order.deliveryFee);
-    const restaurantCommission = Number(order.subtotal) * 0.08;
+    const commissionRate = Number(order.restaurant.commissionRate);
+    const restaurantCommission = Number(order.subtotal) * commissionRate;
     const riderPay = Number(process.env.RIDER_BASE_PAY ?? 25);
     const ebirrCost = Number(order.totalAmount) * 0.015;
     const mapApiCost = Number(process.env.MAP_API_COST_PER_ORDER ?? 0.5);
@@ -464,11 +481,12 @@ export class OrdersService {
 
     await this.prisma.unitEconomics.upsert({
       where: { orderId },
-      update: { contributionMargin },
+      update: { contributionMargin, appliedCommissionRate: commissionRate },
       create: {
         orderId,
         deliveryFee,
         restaurantCommission,
+        appliedCommissionRate: commissionRate,
         riderPay,
         serviceFee,
         ebirrTransactionCost: ebirrCost,

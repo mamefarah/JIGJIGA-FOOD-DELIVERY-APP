@@ -68,6 +68,8 @@ export class RefundService {
     const intent = order.paymentIntents[0];
     if (!intent)
       throw new BadRequestException('No payment intent found for this order.');
+    if (Number(intent.amount) <= 0)
+      throw new BadRequestException('Payment intent has no paid amount to refund.');
 
     const idempotencyKey = `refund:${orderId}:${adminId}`;
     const existing = await this.prisma.refund.findUnique({

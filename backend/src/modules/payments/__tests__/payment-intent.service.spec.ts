@@ -146,5 +146,21 @@ describe('PaymentIntentService', () => {
         service.initiatePayment(orderId, customerId),
       ).rejects.toThrow(NotFoundException);
     });
+
+    it('duplicate initiation is safe: returns same intent without double-charging (D3)', async () => {
+      mockPrisma.foodOrder.findUnique.mockResolvedValue(baseOrder);
+      mockPrisma.paymentIntent.findFirst.mockResolvedValue({
+        id: 'existing-intent',
+        approvedUrl: 'https://ebirr.mock/pay?ref=MOCK-001',
+        status: 'PENDING_PAYMENT',
+      });
+
+      const first = await service.initiatePayment(orderId, customerId);
+      const second = await service.initiatePayment(orderId, customerId);
+
+      expect(first.intentId).toBe('existing-intent');
+      expect(second.intentId).toBe('existing-intent');
+      expect(mockProvider.initiatePayment).not.toHaveBeenCalled();
+    });
   });
 });
