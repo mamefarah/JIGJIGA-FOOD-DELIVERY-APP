@@ -68,22 +68,27 @@ export class OrdersService {
       );
     }
 
-    let subtotal = 0;
+    // Use integer minor-unit arithmetic to avoid IEEE-754 accumulation errors.
+    // ETB has 2 decimal places; multiply to centimes, sum as integers, divide back.
+    let subtotalCentimes = 0;
     const orderItems = dto.items.map((cartItem) => {
       const item = menuItems.find((m) => m.id === cartItem.menuItemId)!;
-      const totalPrice = Number(item.price) * cartItem.quantity;
-      subtotal += totalPrice;
+      const unitCentimes = Math.round(Number(item.price) * 100);
+      const itemTotalCentimes = unitCentimes * cartItem.quantity;
+      subtotalCentimes += itemTotalCentimes;
       return {
         menuItemId: item.id,
         name: item.name,
         quantity: cartItem.quantity,
-        unitPrice: Number(item.price),
-        totalPrice,
+        unitPrice: unitCentimes / 100,
+        totalPrice: itemTotalCentimes / 100,
       };
     });
 
+    const subtotal = subtotalCentimes / 100;
     const deliveryFee = this.calculateDeliveryFee();
-    const totalAmount = subtotal + deliveryFee;
+    const totalAmount =
+      Math.round(subtotalCentimes + Math.round(deliveryFee * 100)) / 100;
     const orderNumber = `JFD-${Date.now()}`;
 
     // Wrap order creation and audit log in one transaction so a failed audit
