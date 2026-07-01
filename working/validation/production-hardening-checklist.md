@@ -62,7 +62,7 @@ Legend: ✅ Done | 🔄 In progress | ⬜ Pending | ❌ Blocked
 
 | # | Doc | Status |
 |---|-----|--------|
-| E1 | Expand README.md | ⬜ Pending |
+| E1 | Expand README.md | ✅ Done — architecture, folder layout, env vars, commands, security notes | iter-5 |
 
 ---
 
@@ -74,3 +74,4 @@ Legend: ✅ Done | 🔄 In progress | ⬜ Pending | ❌ Blocked
 | 2 | Financial: restaurant.commissionRate; order creation transaction | 38/38 ✅ | ✅ | ✅ |
 | 3 | DB indexes: FoodOrder(3) + AuditLog(2) + schema migration | 38/38 ✅ | ✅ | ✅ |
 | 4 | Orders service tests: 13 new cases (ownership, cross-rest, transitions) | 51/51 ✅ | ✅ | ✅ |
+| 5 | README.md: full product doc (arch, setup, env vars, security, limitations) | n/a | n/a | n/a |
