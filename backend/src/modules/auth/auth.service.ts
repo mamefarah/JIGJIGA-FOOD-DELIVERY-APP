@@ -25,15 +25,16 @@ export class AuthService {
       throw new ConflictException('Email or phone already registered.');
 
     const passwordHash = await bcrypt.hash(dto.password, 12);
+    // Public registration always creates CUSTOMER accounts.
+    // Rider accounts are created by admins after an explicit approval workflow.
     const user = await this.prisma.user.create({
       data: {
         email: dto.email,
         phone: dto.phone,
         name: dto.name,
         passwordHash,
-        role: dto.role ?? 'CUSTOMER',
-        customerProfile:
-          dto.role === 'CUSTOMER' || !dto.role ? { create: {} } : undefined,
+        role: 'CUSTOMER',
+        customerProfile: { create: {} },
       },
     });
 

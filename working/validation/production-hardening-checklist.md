@@ -1,0 +1,73 @@
+# Production Hardening Checklist
+
+Branch: `fix/production-hardening`
+Base: `claude/jigjiga-food-delivery-prd-e53ve1` (sprint work included)
+
+Legend: ✅ Done | 🔄 In progress | ⬜ Pending | ❌ Blocked
+
+---
+
+## A. Critical Security and Business Logic
+
+| # | Fix | Status | Commit |
+|---|-----|--------|--------|
+| A1 | Server calculates delivery fee; no client distanceKm trust | ✅ Already done (DEMO_FIXED_DELIVERY_FEE) | pre-existing |
+| A2 | Menu items verified to belong to selected restaurant | ✅ Already done (category.restaurantId filter) | pre-existing |
+| A3 | Prevent public RIDER self-registration | ✅ Done — removed RIDER from RegisterDto; service hardcoded to CUSTOMER | iter-1 |
+| A4 | FCM token DTO validation | ✅ Done — UpdateFcmTokenDto with @IsString @MaxLength(512) | iter-1 |
+| A5 | Login/register rate limiting | ✅ Done — @Throttle 10/60s on AuthController; global 60/60s via ThrottlerModule | iter-1 |
+| A6 | Helmet security headers | ✅ Done — helmet() applied in main.ts | iter-1 |
+| A7 | Phone format validation in RegisterDto | ✅ Done — @Matches E.164-compatible regex | iter-1 |
+| A8 | Rider application/approval flow (full impl) | ⬜ TODO stub only — admin must create rider accounts manually for MVP |
+| A9 | Email/phone verification stubs | ⬜ TODO comment added to RegisterDto; full impl post-pilot |
+| A10 | Payment route rate limiting | ⬜ Pending |
+| A11 | Refund route rate limiting | ⬜ Pending |
+
+## B. Financial Correctness
+
+| # | Fix | Status | Commit |
+|---|-----|--------|--------|
+| B1 | Stop using JS float for money | ⬜ Pending — `Number(item.price)` in orders.service.ts |
+| B2 | Use Prisma Decimal consistently | ⬜ Pending |
+| B3 | Snapshot commission rate per order | ⬜ Pending — hardcoded 0.08 in triggerUnitEconomics |
+| B4 | Use restaurant.commissionRate instead of hardcoded 0.08 | ⬜ Pending |
+| B5 | Snapshot rider pay, service fee, payment fee assumptions | ⬜ Pending |
+
+## C. Concurrency and Data Integrity
+
+| # | Fix | Status | Commit |
+|---|-----|--------|--------|
+| C1 | Wrap order creation + audit in prisma.$transaction() | ⬜ Pending |
+| C2 | Rider assignment atomic (already uses updateMany) | ✅ Already done |
+| C3 | Rider status updates atomic and transition-safe | ✅ Already done (validateStatusTransition + updateMany) |
+| C4 | Strengthen payment/refund idempotency | ⬜ Review needed |
+| C5 | Add missing DB indexes | ⬜ Pending — needs schema migration |
+
+## D. Testing
+
+| # | Test | Status |
+|---|------|--------|
+| D1 | Cross-restaurant menu item rejection | ⬜ Pending |
+| D2 | Server-owned delivery fee (no client trust) | ⬜ Pending |
+| D3 | Duplicate order/payment idempotency | ⬜ Pending |
+| D4 | Rider cannot access unassigned order | ⬜ Pending |
+| D5 | Customer cannot access another customer's order | ⬜ Pending |
+| D6 | Rider cannot skip status transitions | ⬜ Pending |
+| D7 | Concurrent rider assignment succeeds only once | ⬜ Pending |
+| D8 | Refund cannot exceed paid amount | ⬜ Pending |
+| D9 | Disabled/closed restaurant cannot receive orders | ⬜ Pending |
+| D10 | RIDER self-registration blocked at public endpoint | ⬜ Pending |
+
+## E. Documentation
+
+| # | Doc | Status |
+|---|-----|--------|
+| E1 | Expand README.md | ⬜ Pending |
+
+---
+
+## Build/Test Results per Iteration
+
+| Iteration | Focus | Tests | Build | Lint |
+|-----------|-------|-------|-------|------|
+| 1 | Auth hardening (rate limit, helmet, RIDER block, FCM DTO) | 38/38 ✅ | ✅ | ✅ |
