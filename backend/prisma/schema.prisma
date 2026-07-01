@@ -211,6 +211,10 @@ model FoodOrder {
   riderLocations         RiderLocation[]
   unitEconomics          UnitEconomics?
   auditLogs              AuditLog[]               @relation("OrderAuditLogs")
+
+  @@index([customerId, status])
+  @@index([riderId, status])
+  @@index([status, createdAt])
 }
 
 model FoodOrderItem {
@@ -391,4 +395,7 @@ model AuditLog {
 
   order FoodOrder? @relation("OrderAuditLogs", fields: [orderId], references: [id])
   adminActor User? @relation("AdminActor", fields: [actorId], references: [id])
+
+  @@index([orderId])
+  @@index([actorId, createdAt])
 }

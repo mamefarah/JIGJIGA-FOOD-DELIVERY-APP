@@ -41,7 +41,7 @@ Legend: ✅ Done | 🔄 In progress | ⬜ Pending | ❌ Blocked
 | C2 | Rider assignment atomic (already uses updateMany) | ✅ Already done |
 | C3 | Rider status updates atomic and transition-safe | ✅ Already done (validateStatusTransition + updateMany) |
 | C4 | Strengthen payment/refund idempotency | ⬜ Review needed |
-| C5 | Add missing DB indexes | ⬜ Pending — needs schema migration |
+| C5 | Add missing DB indexes | ✅ Done — FoodOrder(customerId,status), (riderId,status), (status,createdAt); AuditLog(orderId), (actorId,createdAt) | iter-3 |
 
 ## D. Testing
 
@@ -72,3 +72,4 @@ Legend: ✅ Done | 🔄 In progress | ⬜ Pending | ❌ Blocked
 |-----------|-------|-------|-------|------|
 | 1 | Auth hardening (rate limit, helmet, RIDER block, FCM DTO) | 38/38 ✅ | ✅ | ✅ |
 | 2 | Financial: restaurant.commissionRate; order creation transaction | 38/38 ✅ | ✅ | ✅ |
+| 3 | DB indexes: FoodOrder(3) + AuditLog(2) + schema migration | 38/38 ✅ | ✅ | ✅ |
