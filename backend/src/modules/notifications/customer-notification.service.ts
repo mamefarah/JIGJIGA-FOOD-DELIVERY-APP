@@ -3,20 +3,59 @@ import { PrismaService } from '../../prisma.service';
 import { FcmNotificationService } from './fcm-notification.service';
 
 const STATUS_MESSAGES: Record<string, { title: string; body: string }> = {
-  CONFIRMED: { title: 'Order Confirmed', body: 'Your order has been confirmed and sent to the restaurant.' },
-  RESTAURANT_NOTIFIED: { title: 'Restaurant Notified', body: 'The restaurant has been notified of your order.' },
-  RESTAURANT_PREPARING: { title: 'Preparing Your Order', body: 'The restaurant is preparing your food.' },
-  READY_FOR_PICKUP: { title: 'Ready for Pickup', body: 'Your order is ready and waiting for a rider.' },
-  RIDER_ASSIGNED: { title: 'Rider Assigned', body: 'A rider has been assigned to pick up your order.' },
-  RIDER_ACCEPTED: { title: 'Rider On The Way', body: 'Your rider is heading to the restaurant.' },
-  PICKED_UP: { title: 'Order Picked Up', body: 'Your rider has picked up your order.' },
+  CONFIRMED: {
+    title: 'Order Confirmed',
+    body: 'Your order has been confirmed and sent to the restaurant.',
+  },
+  RESTAURANT_NOTIFIED: {
+    title: 'Restaurant Notified',
+    body: 'The restaurant has been notified of your order.',
+  },
+  RESTAURANT_PREPARING: {
+    title: 'Preparing Your Order',
+    body: 'The restaurant is preparing your food.',
+  },
+  READY_FOR_PICKUP: {
+    title: 'Ready for Pickup',
+    body: 'Your order is ready and waiting for a rider.',
+  },
+  RIDER_ASSIGNED: {
+    title: 'Rider Assigned',
+    body: 'A rider has been assigned to pick up your order.',
+  },
+  RIDER_ACCEPTED: {
+    title: 'Rider On The Way',
+    body: 'Your rider is heading to the restaurant.',
+  },
+  PICKED_UP: {
+    title: 'Order Picked Up',
+    body: 'Your rider has picked up your order.',
+  },
   ON_THE_WAY: { title: 'On The Way', body: 'Your order is on the way to you.' },
-  DELIVERED: { title: 'Order Delivered', body: 'Your order has been delivered. Enjoy your meal!' },
-  PAYMENT_FAILED: { title: 'Payment Failed', body: 'Your payment could not be processed. Please try again.' },
-  EXPIRED: { title: 'Order Expired', body: 'Your payment session expired. Please place a new order.' },
-  REFUND_REQUIRED: { title: 'Refund Initiated', body: 'A refund has been initiated for your order.' },
-  REFUNDED: { title: 'Refund Processed', body: 'Your refund has been processed successfully.' },
-  CANCELLED: { title: 'Order Cancelled', body: 'Your order has been cancelled.' },
+  DELIVERED: {
+    title: 'Order Delivered',
+    body: 'Your order has been delivered. Enjoy your meal!',
+  },
+  PAYMENT_FAILED: {
+    title: 'Payment Failed',
+    body: 'Your payment could not be processed. Please try again.',
+  },
+  EXPIRED: {
+    title: 'Order Expired',
+    body: 'Your payment session expired. Please place a new order.',
+  },
+  REFUND_REQUIRED: {
+    title: 'Refund Initiated',
+    body: 'A refund has been initiated for your order.',
+  },
+  REFUNDED: {
+    title: 'Refund Processed',
+    body: 'Your refund has been processed successfully.',
+  },
+  CANCELLED: {
+    title: 'Order Cancelled',
+    body: 'Your order has been cancelled.',
+  },
 };
 
 @Injectable()
@@ -28,7 +67,10 @@ export class CustomerNotificationService {
     private readonly fcm: FcmNotificationService,
   ) {}
 
-  async notifyOrderStatusChange(orderId: string, status: string): Promise<void> {
+  async notifyOrderStatusChange(
+    orderId: string,
+    status: string,
+  ): Promise<void> {
     const msg = STATUS_MESSAGES[status];
     if (!msg) return;
 
@@ -51,11 +93,17 @@ export class CustomerNotificationService {
     });
 
     if (!sent) {
-      this.logger.debug(`FCM not sent for order ${order.orderNumber} status ${status}`);
+      this.logger.debug(
+        `FCM not sent for order ${order.orderNumber} status ${status}`,
+      );
     }
   }
 
-  async notifyRiderNewDelivery(riderId: string, orderId: string, orderNumber: string): Promise<void> {
+  async notifyRiderNewDelivery(
+    riderId: string,
+    orderId: string,
+    orderNumber: string,
+  ): Promise<void> {
     const riderProfile = await this.prisma.riderProfile.findUnique({
       where: { userId: riderId },
       select: { fcmToken: true },

@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, "claude/**"]
+    branches: [main, "claude/**", "sprint/**"]
   pull_request:
     branches: [main]
 
@@ -37,15 +37,20 @@ jobs:
         run: npm run build
 
   customer-app:
-    name: Customer app — analyze
+    name: Customer app — analyze + APK
     runs-on: ubuntu-latest
 
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.x"
+          flutter-version: "3.24.5"
           channel: stable
 
       - name: Get dependencies
@@ -55,17 +60,87 @@ jobs:
       - name: Analyze
         working-directory: customer-app
         run: flutter analyze --no-fatal-infos
+
+      - name: Copy stub google-services.json
+        working-directory: customer-app
+        run: cp android/app/google-services.json.example android/app/google-services.json
+
+      - name: Generate Android project structure
+        working-directory: customer-app
+        run: flutter create --no-pub --platforms=android --project-name jigjiga_customer .
+
+      - name: Patch geolocator_android for Flutter 3.22+ Gradle compatibility
+        # geolocator_android-4.6.x uses flutter.compileSdkVersion which is not
+        # available in Flutter 3.22+'s Kotlin-based Gradle plugin. Patch the
+        # cached build.gradle to use hard-coded SDK versions instead.
+        run: |
+          python3 - << 'PYEOF'
+          import os, pathlib
+          pub_cache = pathlib.Path(os.environ.get('PUB_CACHE', os.path.expanduser('~/.pub-cache')))
+          for f in pub_cache.glob('hosted/pub.dev/geolocator_android-*/android/build.gradle'):
+              print(f'Patching {f}')
+              content = f.read_text()
+              content = content.replace('flutter.compileSdkVersion', '35')
+              content = content.replace('flutter.targetSdkVersion', '35')
+              content = content.replace('flutter.minSdkVersion', '21')
+              f.write_text(content)
+              print('Done')
+          PYEOF
+
+      - name: Ensure Maps API key in AndroidManifest
+        working-directory: customer-app
+        run: |
+          python3 - << 'PYEOF'
+          import pathlib
+          p = pathlib.Path('android/app/src/main/AndroidManifest.xml')
+          content = p.read_text()
+          if 'com.google.android.geo.API_KEY' not in content:
+              stub = ('        <meta-data\n'
+                      '            android:name="com.google.android.geo.API_KEY"\n'
+                      '            android:value="DEMO_STUB_MAPS_KEY_NOT_FOR_PRODUCTION"/>\n')
+              content = content.replace('</application>', stub + '    </application>')
+              p.write_text(content)
+          PYEOF
+
+      - name: Build debug APK
+        working-directory: customer-app
+        run: flutter build apk --debug --no-pub --dart-define=APP_ENV=demo --dart-define=ALLOW_MOCK_PAYMENT=true
+
+      - name: Upload customer APK (debug)
+        uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: customer-app-debug
+          path: customer-app/build/app/outputs/flutter-apk/app-debug.apk
+          retention-days: 14
+
+      - name: Build release APK
+        working-directory: customer-app
+        run: flutter build apk --release --no-pub --dart-define=APP_ENV=demo --dart-define=ALLOW_MOCK_PAYMENT=true
+
+      - name: Upload customer APK (release)
+        uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: customer-app-release
+          path: customer-app/build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 14
 
   rider-app:
-    name: Rider app — analyze
+    name: Rider app — analyze + APK
     runs-on: ubuntu-latest
 
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.x"
+          flutter-version: "3.24.5"
           channel: stable
 
       - name: Get dependencies
@@ -75,6 +150,71 @@ jobs:
       - name: Analyze
         working-directory: rider-app
         run: flutter analyze --no-fatal-infos
+
+      - name: Copy stub google-services.json
+        working-directory: rider-app
+        run: cp android/app/google-services.json.example android/app/google-services.json
+
+      - name: Generate Android project structure
+        working-directory: rider-app
+        run: flutter create --no-pub --platforms=android --project-name jigjiga_rider .
+
+      - name: Patch geolocator_android for Flutter 3.22+ Gradle compatibility
+        # geolocator_android-4.6.x uses flutter.compileSdkVersion which is not
+        # available in Flutter 3.22+'s Kotlin-based Gradle plugin. Patch the
+        # cached build.gradle to use hard-coded SDK versions instead.
+        run: |
+          python3 - << 'PYEOF'
+          import os, pathlib
+          pub_cache = pathlib.Path(os.environ.get('PUB_CACHE', os.path.expanduser('~/.pub-cache')))
+          for f in pub_cache.glob('hosted/pub.dev/geolocator_android-*/android/build.gradle'):
+              print(f'Patching {f}')
+              content = f.read_text()
+              content = content.replace('flutter.compileSdkVersion', '35')
+              content = content.replace('flutter.targetSdkVersion', '35')
+              content = content.replace('flutter.minSdkVersion', '21')
+              f.write_text(content)
+              print('Done')
+          PYEOF
+
+      - name: Ensure Maps API key in AndroidManifest
+        working-directory: rider-app
+        run: |
+          python3 - << 'PYEOF'
+          import pathlib
+          p = pathlib.Path('android/app/src/main/AndroidManifest.xml')
+          content = p.read_text()
+          if 'com.google.android.geo.API_KEY' not in content:
+              stub = ('        <meta-data\n'
+                      '            android:name="com.google.android.geo.API_KEY"\n'
+                      '            android:value="DEMO_STUB_MAPS_KEY_NOT_FOR_PRODUCTION"/>\n')
+              content = content.replace('</application>', stub + '    </application>')
+              p.write_text(content)
+          PYEOF
+
+      - name: Build debug APK
+        working-directory: rider-app
+        run: flutter build apk --debug --no-pub
+
+      - name: Upload rider APK (debug)
+        uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: rider-app-debug
+          path: rider-app/build/app/outputs/flutter-apk/app-debug.apk
+          retention-days: 14
+
+      - name: Build release APK
+        working-directory: rider-app
+        run: flutter build apk --release --no-pub
+
+      - name: Upload rider APK (release)
+        uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: rider-app-release
+          path: rider-app/build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 14
 
   admin-portal:
     name: Admin portal — build
@@ -91,7 +231,7 @@ jobs:
           node-version: "20"
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
       - name: Build
         run: npm run build

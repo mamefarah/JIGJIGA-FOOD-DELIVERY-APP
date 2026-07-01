@@ -27,17 +27,26 @@ describe('KillSwitchService', () => {
     });
 
     it('returns true when latest record is active kill (newState=true, no endedAt)', async () => {
-      prisma.killSwitchHistory.findFirst.mockResolvedValue({ newState: true, endedAt: null });
+      prisma.killSwitchHistory.findFirst.mockResolvedValue({
+        newState: true,
+        endedAt: null,
+      });
       expect(await service.isEbirrKilled()).toBe(true);
     });
 
     it('returns false when kill record has endedAt set (re-enabled)', async () => {
-      prisma.killSwitchHistory.findFirst.mockResolvedValue({ newState: true, endedAt: new Date() });
+      prisma.killSwitchHistory.findFirst.mockResolvedValue({
+        newState: true,
+        endedAt: new Date(),
+      });
       expect(await service.isEbirrKilled()).toBe(false);
     });
 
     it('returns false when latest record has newState=false', async () => {
-      prisma.killSwitchHistory.findFirst.mockResolvedValue({ newState: false, endedAt: null });
+      prisma.killSwitchHistory.findFirst.mockResolvedValue({
+        newState: false,
+        endedAt: null,
+      });
       expect(await service.isEbirrKilled()).toBe(false);
     });
   });
@@ -52,18 +61,32 @@ describe('KillSwitchService', () => {
       const msg = 'eBirr down for maintenance';
       prisma.killSwitchHistory.findFirst
         .mockResolvedValueOnce({ newState: true, endedAt: null })
-        .mockResolvedValueOnce({ newState: true, endedAt: null, customerFacingMessage: msg });
+        .mockResolvedValueOnce({
+          newState: true,
+          endedAt: null,
+          customerFacingMessage: msg,
+        });
 
-      await expect(service.requireEbirrActive()).rejects.toThrow(ServiceUnavailableException);
-      await expect(service.requireEbirrActive()).rejects.toThrow(msg).catch(() => {});
+      await expect(service.requireEbirrActive()).rejects.toThrow(
+        ServiceUnavailableException,
+      );
+      await expect(service.requireEbirrActive())
+        .rejects.toThrow(msg)
+        .catch(() => {});
     });
 
     it('uses default message when no customerFacingMessage set', async () => {
       prisma.killSwitchHistory.findFirst
         .mockResolvedValueOnce({ newState: true, endedAt: null })
-        .mockResolvedValueOnce({ newState: true, endedAt: null, customerFacingMessage: null });
+        .mockResolvedValueOnce({
+          newState: true,
+          endedAt: null,
+          customerFacingMessage: null,
+        });
 
-      await expect(service.requireEbirrActive()).rejects.toThrow('eBirr payment is temporarily unavailable');
+      await expect(service.requireEbirrActive()).rejects.toThrow(
+        'eBirr payment is temporarily unavailable',
+      );
     });
   });
 
@@ -72,16 +95,25 @@ describe('KillSwitchService', () => {
       prisma.killSwitchHistory.findFirst.mockResolvedValue(null);
       prisma.killSwitchHistory.create.mockResolvedValue({});
 
-      await service.enable('admin-1', 'eBirr outage', 'Service temporarily down');
+      await service.enable(
+        'admin-1',
+        'eBirr outage',
+        'Service temporarily down',
+      );
 
       expect(prisma.killSwitchHistory.create).toHaveBeenCalledTimes(1);
       expect(prisma.killSwitchHistory.create).toHaveBeenCalledWith(
-        expect.objectContaining({ data: expect.objectContaining({ newState: true, adminId: 'admin-1' }) }),
+        expect.objectContaining({
+          data: expect.objectContaining({ newState: true, adminId: 'admin-1' }),
+        }),
       );
     });
 
     it('is idempotent — does not create duplicate when already killed', async () => {
-      prisma.killSwitchHistory.findFirst.mockResolvedValue({ newState: true, endedAt: null });
+      prisma.killSwitchHistory.findFirst.mockResolvedValue({
+        newState: true,
+        endedAt: null,
+      });
       await service.enable('admin-1', 'reason');
       expect(prisma.killSwitchHistory.create).not.toHaveBeenCalled();
     });
@@ -98,10 +130,18 @@ describe('KillSwitchService', () => {
       await service.disable('admin-2', 'outage resolved');
 
       expect(prisma.killSwitchHistory.update).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { id: 'ks-1' }, data: expect.objectContaining({ endedAt: expect.any(Date) }) }),
+        expect.objectContaining({
+          where: { id: 'ks-1' },
+          data: expect.objectContaining({ endedAt: expect.any(Date) }),
+        }),
       );
       expect(prisma.killSwitchHistory.create).toHaveBeenCalledWith(
-        expect.objectContaining({ data: expect.objectContaining({ newState: false, previousState: true }) }),
+        expect.objectContaining({
+          data: expect.objectContaining({
+            newState: false,
+            previousState: true,
+          }),
+        }),
       );
     });
 

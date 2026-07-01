@@ -2,19 +2,49 @@ services:
   postgres:
     image: postgres:16-alpine
     environment:
-      POSTGRES_USER: jigjiga
-      POSTGRES_PASSWORD: jigjiga_dev
-      POSTGRES_DB: jigjiga_platform
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: jigjiga_food_delivery
     ports:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./backend/db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U jigjiga -d jigjiga_platform"]
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
       interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    environment:
+      DATABASE_URL: postgresql://postgres:password@postgres:5432/jigjiga_food_delivery?schema=food_delivery
+      JWT_SECRET: change-me-in-local-dev-only
+      JWT_EXPIRES_IN: 7d
+      PORT: 3000
+      DEMO_MODE: "true"
+      MOCK_EBIRR_DEFAULT_STATUS: PAID
+      MOCK_PAYMENT_BASE_URL: http://localhost:3000
+      SWAGGER_ENABLED: "true"
+      DELIVERY_MINIMUM_FEE: 50
+      RIDER_BASE_PAY: 25
+      MAP_API_COST_PER_ORDER: 0.5
+    ports:
+      - "3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  admin-portal:
+    build:
+      context: ./admin-portal
+      dockerfile: Dockerfile
+    ports:
+      - "8080:80"
+    depends_on:
+      - backend
 
 volumes:
   postgres_data:

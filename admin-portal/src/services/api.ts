@@ -47,6 +47,8 @@ export const getAllOrders = (params?: Record<string, string>) =>
 export const getOrder = (id: string) => api.get(`/orders/${id}`);
 export const assignRider = (orderId: string, riderUserId: string) =>
   api.post(`/orders/${orderId}/assign-rider`, { riderUserId });
+export const updateOrderStatusAsAdmin = (orderId: string, status: string) =>
+  api.patch(`/orders/${orderId}/admin-status`, { status });
 
 // Refunds
 export const getRefundRiskSummary = () => api.get('/refunds/risk-summary');

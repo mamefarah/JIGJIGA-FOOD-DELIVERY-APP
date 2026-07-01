@@ -1,4 +1,12 @@
-import { Body, Controller, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Patch,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
 import { OrdersService } from './orders.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
@@ -6,6 +14,7 @@ import { Roles } from '../../common/decorators/roles.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { AuthUser } from '../auth/auth.types';
 import { CreateOrderDto } from './dto/create-order.dto';
+import { AdminUpdateOrderStatusDto } from './dto/admin-update-order-status.dto';
 
 @Controller('orders')
 @UseGuards(JwtAuthGuard)
@@ -66,7 +75,8 @@ export class OrdersController {
   @Roles('RIDER')
   updateStatus(
     @Param('id') id: string,
-    @Body('status') status: 'RIDER_ACCEPTED' | 'PICKED_UP' | 'ON_THE_WAY' | 'DELIVERED',
+    @Body('status')
+    status: 'RIDER_ACCEPTED' | 'PICKED_UP' | 'ON_THE_WAY' | 'DELIVERED',
     @CurrentUser() user: AuthUser,
   ) {
     return this.svc.updateOrderStatus(id, user.sub, status);
@@ -81,6 +91,17 @@ export class OrdersController {
     @CurrentUser() user: AuthUser,
   ) {
     return this.svc.assignRider(id, riderUserId, user.sub);
+  }
+
+  @Patch(':id/admin-status')
+  @UseGuards(RolesGuard)
+  @Roles('ADMIN', 'SUPER_ADMIN')
+  adminUpdateStatus(
+    @Param('id') id: string,
+    @Body() dto: AdminUpdateOrderStatusDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.svc.updateOrderStatusAsAdmin(id, dto, user.sub);
   }
 
   @Post(':id/notify-restaurant')

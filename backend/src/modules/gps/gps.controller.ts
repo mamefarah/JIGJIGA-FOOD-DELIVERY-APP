@@ -27,7 +27,10 @@ export class GpsController {
   @Get('orders/:orderId/rider-location')
   @UseGuards(RolesGuard)
   @Roles('CUSTOMER')
-  getOrderRiderLocation(@Param('orderId') orderId: string, @CurrentUser() user: AuthUser) {
+  getOrderRiderLocation(
+    @Param('orderId') orderId: string,
+    @CurrentUser() user: AuthUser,
+  ) {
     return this.svc.getOrderRiderLocation(orderId, user.sub);
   }
 

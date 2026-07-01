@@ -30,8 +30,16 @@ describe('UnitEconomicsService', () => {
 
     it('calculates correct percentages and meets target when >=70% positive', async () => {
       prisma.unitEconomics.findMany.mockResolvedValue([
-        makeRow(20), makeRow(15), makeRow(10), makeRow(5), makeRow(-5),
-        makeRow(8), makeRow(12), makeRow(-2), makeRow(7), makeRow(3),
+        makeRow(20),
+        makeRow(15),
+        makeRow(10),
+        makeRow(5),
+        makeRow(-5),
+        makeRow(8),
+        makeRow(12),
+        makeRow(-2),
+        makeRow(7),
+        makeRow(3),
       ]); // 8 positive out of 10 = 80%
       const result = await service.getPilotSummary();
       expect(result.totalOrders).toBe(10);
@@ -43,7 +51,11 @@ describe('UnitEconomicsService', () => {
 
     it('reports meetsTarget=false when <70% positive', async () => {
       prisma.unitEconomics.findMany.mockResolvedValue([
-        makeRow(10), makeRow(-5), makeRow(-8), makeRow(-3), makeRow(-1),
+        makeRow(10),
+        makeRow(-5),
+        makeRow(-8),
+        makeRow(-3),
+        makeRow(-1),
       ]); // 1 out of 5 = 20%
       const result = await service.getPilotSummary();
       expect(result.meetsTarget).toBe(false);
@@ -51,7 +63,10 @@ describe('UnitEconomicsService', () => {
     });
 
     it('calculates correct avgContributionMargin', async () => {
-      prisma.unitEconomics.findMany.mockResolvedValue([makeRow(30), makeRow(10)]);
+      prisma.unitEconomics.findMany.mockResolvedValue([
+        makeRow(30),
+        makeRow(10),
+      ]);
       const result = await service.getPilotSummary();
       expect(result.avgContributionMargin).toBe('20.00');
     });
@@ -61,7 +76,12 @@ describe('UnitEconomicsService', () => {
     it('returns empty weeks and postPilotTargetMet=true for zero-order weeks', async () => {
       prisma.unitEconomics.findMany.mockResolvedValue([]);
       const result = await service.getRollingWeeklyAverage(3);
-      const weeks = result.weeks as Array<{ weekStart: string; avgMargin: number; orders: number; positive: boolean }>;
+      const weeks = result.weeks as Array<{
+        weekStart: string;
+        avgMargin: number;
+        orders: number;
+        positive: boolean;
+      }>;
       expect(weeks).toHaveLength(3);
       // weeks with 0 orders are skipped in allPositive check
       expect(result.postPilotTargetMet).toBe(true);
@@ -75,7 +95,12 @@ describe('UnitEconomicsService', () => {
         .mockResolvedValueOnce([]);
 
       const result = await service.getRollingWeeklyAverage(3);
-      const weeks = result.weeks as Array<{ weekStart: string; avgMargin: number; orders: number; positive: boolean }>;
+      const weeks = result.weeks as Array<{
+        weekStart: string;
+        avgMargin: number;
+        orders: number;
+        positive: boolean;
+      }>;
       expect(weeks[0].positive).toBe(true);
       expect(weeks[0].orders).toBe(2);
       expect(result.postPilotTargetMet).toBe(true);
@@ -88,7 +113,12 @@ describe('UnitEconomicsService', () => {
         .mockResolvedValueOnce([]);
 
       const result = await service.getRollingWeeklyAverage(3);
-      const weeks = result.weeks as Array<{ weekStart: string; avgMargin: number; orders: number; positive: boolean }>;
+      const weeks = result.weeks as Array<{
+        weekStart: string;
+        avgMargin: number;
+        orders: number;
+        positive: boolean;
+      }>;
       expect(weeks[0].positive).toBe(false);
       expect(result.postPilotTargetMet).toBe(false);
     });

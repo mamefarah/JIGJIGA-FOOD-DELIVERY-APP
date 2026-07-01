@@ -22,7 +22,10 @@ export class AuthController {
 
   @Patch('fcm-token')
   @UseGuards(JwtAuthGuard)
-  updateFcmToken(@Body('fcmToken') fcmToken: string, @CurrentUser() user: AuthUser) {
+  updateFcmToken(
+    @Body('fcmToken') fcmToken: string,
+    @CurrentUser() user: AuthUser,
+  ) {
     return this.authService.updateFcmToken(user.sub, user.role, fcmToken);
   }
 }

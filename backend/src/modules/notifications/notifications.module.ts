@@ -7,7 +7,15 @@ import { FeatureFlagsModule } from '../feature-flags/feature-flags.module';
 
 @Module({
   imports: [AuditModule, FeatureFlagsModule],
-  providers: [RestaurantNotificationService, FcmNotificationService, CustomerNotificationService],
-  exports: [RestaurantNotificationService, FcmNotificationService, CustomerNotificationService],
+  providers: [
+    RestaurantNotificationService,
+    FcmNotificationService,
+    CustomerNotificationService,
+  ],
+  exports: [
+    RestaurantNotificationService,
+    FcmNotificationService,
+    CustomerNotificationService,
+  ],
 })
 export class NotificationsModule {}

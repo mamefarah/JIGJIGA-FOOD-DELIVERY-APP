@@ -13,13 +13,19 @@ export class PaymentsController {
 
   @Post('orders/:orderId/initiate')
   @Roles('CUSTOMER')
-  initiatePayment(@Param('orderId') orderId: string, @CurrentUser() user: AuthUser) {
+  initiatePayment(
+    @Param('orderId') orderId: string,
+    @CurrentUser() user: AuthUser,
+  ) {
     return this.svc.initiatePayment(orderId, user.sub);
   }
 
   @Get('intents/:intentId/status')
   @Roles('CUSTOMER')
-  getStatus(@Param('intentId') intentId: string, @CurrentUser() user: AuthUser) {
+  getStatus(
+    @Param('intentId') intentId: string,
+    @CurrentUser() user: AuthUser,
+  ) {
     return this.svc.getIntentStatus(intentId, user.sub);
   }
 }
