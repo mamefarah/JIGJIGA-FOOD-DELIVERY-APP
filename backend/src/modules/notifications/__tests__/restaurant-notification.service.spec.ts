@@ -54,6 +54,12 @@ describe('RestaurantNotificationService', () => {
 
   beforeEach(() => {
     jest.resetAllMocks();
+    delete process.env.SMS_PROVIDER;
+    delete process.env.AFRICASTALKING_API_KEY;
+    delete process.env.AFRICASTALKING_USERNAME;
+    delete process.env.TWILIO_ACCOUNT_SID;
+    delete process.env.TWILIO_AUTH_TOKEN;
+    delete process.env.TWILIO_FROM_NUMBER;
     prisma = makePrisma();
     flags = makeFlags();
     audit = makeAudit();
@@ -113,7 +119,7 @@ describe('RestaurantNotificationService', () => {
     );
   });
 
-  it('marks notification as FAILED when both WhatsApp and SMS return false (stubs)', async () => {
+  it('marks notification as FAILED when both WhatsApp and SMS stubs return false', async () => {
     await service.notifyRestaurant('order-1');
     expect(prisma.restaurantNotification.update).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -130,5 +136,208 @@ describe('RestaurantNotificationService', () => {
         orderId: 'order-1',
       }),
     );
+  });
+
+  describe("Africa's Talking provider", () => {
+    beforeEach(() => {
+      process.env.SMS_PROVIDER = 'africas_talking';
+      process.env.AFRICASTALKING_API_KEY = 'test-key';
+      process.env.AFRICASTALKING_USERNAME = 'sandbox';
+    });
+
+    it("marks notification SENT when Africa's Talking returns statusCode 101", async () => {
+      prisma.foodOrder.findUnique.mockResolvedValue(
+        makeOrder({
+          restaurant: {
+            name: 'R',
+            phone: '+251900000001',
+            whatsappPhone: null,
+          },
+        }),
+      );
+      prisma.restaurantNotification.update.mockResolvedValue({
+        id: 'notif-1',
+        status: 'SENT',
+        channel: 'SMS',
+      });
+      jest.spyOn(global, 'fetch').mockResolvedValueOnce({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            SMSMessageData: {
+              Recipients: [{ statusCode: 101, status: 'Success' }],
+            },
+          }),
+      } as Response);
+
+      await service.notifyRestaurant('order-1');
+
+      expect(prisma.restaurantNotification.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ status: 'SENT' }),
+        }),
+      );
+    });
+
+    it("marks notification FAILED when Africa's Talking returns non-101 statusCode", async () => {
+      prisma.foodOrder.findUnique.mockResolvedValue(
+        makeOrder({
+          restaurant: {
+            name: 'R',
+            phone: '+251900000001',
+            whatsappPhone: null,
+          },
+        }),
+      );
+      jest.spyOn(global, 'fetch').mockResolvedValueOnce({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            SMSMessageData: {
+              Recipients: [{ statusCode: 403, status: 'InvalidSenderId' }],
+            },
+          }),
+      } as Response);
+
+      await service.notifyRestaurant('order-1');
+
+      expect(prisma.restaurantNotification.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ status: 'FAILED' }),
+        }),
+      );
+    });
+
+    it("marks notification FAILED when Africa's Talking returns HTTP error", async () => {
+      prisma.foodOrder.findUnique.mockResolvedValue(
+        makeOrder({
+          restaurant: {
+            name: 'R',
+            phone: '+251900000001',
+            whatsappPhone: null,
+          },
+        }),
+      );
+      jest.spyOn(global, 'fetch').mockResolvedValueOnce({
+        ok: false,
+        status: 500,
+      } as Response);
+
+      await service.notifyRestaurant('order-1');
+
+      expect(prisma.restaurantNotification.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ status: 'FAILED' }),
+        }),
+      );
+    });
+
+    it("marks notification FAILED when Africa's Talking credentials are missing", async () => {
+      delete process.env.AFRICASTALKING_API_KEY;
+      prisma.foodOrder.findUnique.mockResolvedValue(
+        makeOrder({
+          restaurant: {
+            name: 'R',
+            phone: '+251900000001',
+            whatsappPhone: null,
+          },
+        }),
+      );
+
+      await service.notifyRestaurant('order-1');
+
+      expect(prisma.restaurantNotification.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ status: 'FAILED' }),
+        }),
+      );
+    });
+  });
+
+  describe('Twilio provider', () => {
+    beforeEach(() => {
+      process.env.SMS_PROVIDER = 'twilio';
+      process.env.TWILIO_ACCOUNT_SID = 'ACtest';
+      process.env.TWILIO_AUTH_TOKEN = 'authtoken';
+      process.env.TWILIO_FROM_NUMBER = '+12345678901';
+    });
+
+    it('marks notification SENT when Twilio returns status queued', async () => {
+      prisma.foodOrder.findUnique.mockResolvedValue(
+        makeOrder({
+          restaurant: {
+            name: 'R',
+            phone: '+251900000001',
+            whatsappPhone: null,
+          },
+        }),
+      );
+      prisma.restaurantNotification.update.mockResolvedValue({
+        id: 'notif-1',
+        status: 'SENT',
+        channel: 'SMS',
+      });
+      jest.spyOn(global, 'fetch').mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ status: 'queued', error_message: null }),
+      } as Response);
+
+      await service.notifyRestaurant('order-1');
+
+      expect(prisma.restaurantNotification.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ status: 'SENT' }),
+        }),
+      );
+    });
+
+    it('marks notification FAILED when Twilio returns status failed', async () => {
+      prisma.foodOrder.findUnique.mockResolvedValue(
+        makeOrder({
+          restaurant: {
+            name: 'R',
+            phone: '+251900000001',
+            whatsappPhone: null,
+          },
+        }),
+      );
+      jest.spyOn(global, 'fetch').mockResolvedValueOnce({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            status: 'failed',
+            error_message: 'Invalid number',
+          }),
+      } as Response);
+
+      await service.notifyRestaurant('order-1');
+
+      expect(prisma.restaurantNotification.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ status: 'FAILED' }),
+        }),
+      );
+    });
+
+    it('marks notification FAILED when Twilio credentials are missing', async () => {
+      delete process.env.TWILIO_AUTH_TOKEN;
+      prisma.foodOrder.findUnique.mockResolvedValue(
+        makeOrder({
+          restaurant: {
+            name: 'R',
+            phone: '+251900000001',
+            whatsappPhone: null,
+          },
+        }),
+      );
+
+      await service.notifyRestaurant('order-1');
+
+      expect(prisma.restaurantNotification.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ status: 'FAILED' }),
+        }),
+      );
+    });
   });
 });
