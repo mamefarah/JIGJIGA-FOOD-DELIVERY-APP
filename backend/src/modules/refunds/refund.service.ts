@@ -7,13 +7,12 @@ import {
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma.service';
 import { AuditService } from '../audit/audit.service';
-import { EbirrProviderPort } from '../payments/ebirr/ebirr-provider.port';
+import { PaymentProviderPort } from '../payments/providers/payment-provider.port';
 import {
   FeatureFlagsService,
   FLAGS,
 } from '../feature-flags/feature-flags.service';
 
-// Order statuses from which an admin can initiate a refund
 const REFUNDABLE_STATUSES = [
   'CONFIRMED',
   'RESTAURANT_NOTIFIED',
@@ -27,6 +26,7 @@ const REFUNDABLE_STATUSES = [
   'REFUND_REQUIRED',
 ];
 const SUSPICIOUS_POST_PICKUP = ['PICKED_UP', 'ON_THE_WAY', 'DELIVERED'];
+const MAX_REFUND_RETRIES = 3;
 
 @Injectable()
 export class RefundService {
@@ -34,17 +34,23 @@ export class RefundService {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly provider: EbirrProviderPort,
+    private readonly provider: PaymentProviderPort,
     private readonly audit: AuditService,
     private readonly flags: FeatureFlagsService,
   ) {}
 
   /**
    * Initiate a refund for a paid order.
-   * - Validates role, ownership, order status, and idempotency.
-   * - Calls eBirr cancel/reversal API.
-   * - Records full audit trail with adminId.
-   * PRD §5.10, §5.11.
+   *
+   * Lifecycle:
+   *   1. Validate eligibility.
+   *   2. Create REFUND_PENDING record (idempotent).
+   *   3. Call provider initiateRefund.
+   *   4. Mark REFUNDED only on confirmed success, REFUND_FAILED otherwise.
+   *
+   * Chapa refund status requires a separate verification step. For now
+   * the provider returns REFUND_PENDING on initiation; complete verification
+   * is a documented blocker (see PILOT_BLOCKERS.md).
    */
   async initiateRefund(
     orderId: string,
@@ -68,6 +74,8 @@ export class RefundService {
     const intent = order.paymentIntents[0];
     if (!intent)
       throw new BadRequestException('No payment intent found for this order.');
+    if (intent.status !== 'PAID')
+      throw new BadRequestException('Only PAID orders can be refunded.');
     if (Number(intent.amount) <= 0)
       throw new BadRequestException(
         'Payment intent has no paid amount to refund.',
@@ -82,8 +90,7 @@ export class RefundService {
       return { refundId: existing.id };
     }
 
-    const flagSuspicious = SUSPICIOUS_POST_PICKUP.includes(order.status);
-    if (flagSuspicious) {
+    if (SUSPICIOUS_POST_PICKUP.includes(order.status)) {
       this.logger.warn(
         `SUSPICIOUS: refund requested after ${order.status} for order ${orderId} by admin ${adminId}`,
       );
@@ -100,43 +107,69 @@ export class RefundService {
       },
     });
 
-    let success = false;
-    try {
-      const result = await this.provider.cancelTransaction({
-        providerRef: intent.providerRef!,
-        amount: Number(intent.amount),
-        reason,
-        idempotencyKey,
-      });
+    let refundStatus: 'REFUND_PENDING' | 'REFUNDED' | 'REFUND_FAILED' =
+      'REFUND_FAILED';
+    let providerRef: string | undefined;
 
-      await this.prisma.refundAttempt.create({
-        data: {
-          refundId: refund.id,
-          rawRequest: {
-            providerRef: intent.providerRef,
-            amount: Number(intent.amount),
+    let attempt = 0;
+    while (attempt < MAX_REFUND_RETRIES) {
+      attempt++;
+      try {
+        const result = await this.provider.initiateRefund({
+          providerRef: intent.providerRef ?? intent.merchantReference ?? '',
+          merchantReference:
+            intent.merchantReference ?? intent.providerRef ?? '',
+          amount: Number(intent.amount),
+          reason,
+          idempotencyKey,
+        });
+
+        await this.prisma.refundAttempt.create({
+          data: {
+            refundId: refund.id,
+            rawRequest: {
+              merchantReference: intent.merchantReference,
+              amount: Number(intent.amount),
+            },
+            rawResponse: result.rawResponse as Prisma.InputJsonValue,
           },
-          rawResponse: result.rawResponse as Prisma.InputJsonValue,
-        },
-      });
+        });
 
-      success = result.success;
-    } catch (err) {
-      await this.prisma.refundAttempt.create({
-        data: { refundId: refund.id, error: String(err) },
-      });
+        if (result.success) {
+          refundStatus = result.status;
+          providerRef = result.refundRef;
+          break;
+        }
+      } catch (err) {
+        await this.prisma.refundAttempt.create({
+          data: {
+            refundId: refund.id,
+            error: `attempt ${attempt}: ${String(err)}`,
+          },
+        });
+        if (attempt >= MAX_REFUND_RETRIES) {
+          this.logger.error(
+            `Refund exhausted retries for order ${orderId}: ${String(err)}`,
+          );
+        }
+      }
     }
 
-    const refundStatus = success ? 'REFUNDED' : 'REFUND_FAILED';
-    const orderStatus = success ? 'REFUNDED' : 'REFUND_FAILED';
+    const orderStatus =
+      refundStatus === 'REFUNDED'
+        ? 'REFUNDED'
+        : refundStatus === 'REFUND_PENDING'
+          ? 'REFUND_PENDING'
+          : 'REFUND_FAILED';
 
     await this.prisma.$transaction(async (tx) => {
       await tx.refund.update({
         where: { id: refund.id },
         data: {
           status: refundStatus,
-          processedAt: success ? new Date() : undefined,
-          failedAt: !success ? new Date() : undefined,
+          providerRef,
+          processedAt: refundStatus === 'REFUNDED' ? new Date() : undefined,
+          failedAt: refundStatus === 'REFUND_FAILED' ? new Date() : undefined,
         },
       });
       await tx.foodOrder.update({
@@ -145,8 +178,10 @@ export class RefundService {
       });
     });
 
+    const flagSuspicious = SUSPICIOUS_POST_PICKUP.includes(order.status);
     await this.audit.log({
-      action: success ? 'REFUND_COMPLETED' : 'REFUND_FAILED',
+      action:
+        refundStatus === 'REFUNDED' ? 'REFUND_COMPLETED' : 'REFUND_FAILED',
       actorId: adminId,
       orderId,
       resourceId: refund.id,
@@ -158,7 +193,6 @@ export class RefundService {
     return { refundId: refund.id };
   }
 
-  /** Daily collusion summary for Super Admin (PRD §5.11). */
   async getDailyRiskSummary(date?: Date): Promise<Record<string, unknown>> {
     const day = date ?? new Date();
     const start = new Date(day);

@@ -1,30 +1,41 @@
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { KillSwitchFeature } from '@prisma/client';
 import { PrismaService } from '../../prisma.service';
 
 @Injectable()
 export class KillSwitchService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async isEbirrKilled(): Promise<boolean> {
-    const latest = await this.prisma.killSwitchHistory.findFirst({
-      where: { feature: 'EBIRR_PAYMENT' },
-      orderBy: { startedAt: 'desc' },
-    });
-    return latest?.newState === true && !latest.endedAt;
+  async isPaymentKilled(): Promise<boolean> {
+    return this.isFeatureKilled('PAYMENT');
   }
 
-  async requireEbirrActive(): Promise<void> {
-    const killed = await this.isEbirrKilled();
+  /** @deprecated use isPaymentKilled */
+  async isEbirrKilled(): Promise<boolean> {
+    return this.isPaymentKilled();
+  }
+
+  async requirePaymentActive(): Promise<void> {
+    const killed = await this.isPaymentKilled();
     if (killed) {
       const latest = await this.prisma.killSwitchHistory.findFirst({
-        where: { feature: 'EBIRR_PAYMENT', endedAt: null, newState: true },
+        where: {
+          feature: { in: ['PAYMENT', 'EBIRR_PAYMENT'] as KillSwitchFeature[] },
+          endedAt: null,
+          newState: true,
+        },
         orderBy: { startedAt: 'desc' },
       });
       throw new ServiceUnavailableException(
         latest?.customerFacingMessage ??
-          'eBirr payment is temporarily unavailable. Existing paid orders continue. Please try again later.',
+          'Payment is temporarily unavailable. Existing paid orders continue. Please try again later.',
       );
     }
+  }
+
+  /** @deprecated use requirePaymentActive */
+  async requireEbirrActive(): Promise<void> {
+    return this.requirePaymentActive();
   }
 
   async enable(
@@ -32,11 +43,11 @@ export class KillSwitchService {
     reason: string,
     customerMessage?: string,
   ): Promise<void> {
-    const current = await this.isEbirrKilled();
+    const current = await this.isPaymentKilled();
     if (current) return;
     await this.prisma.killSwitchHistory.create({
       data: {
-        feature: 'EBIRR_PAYMENT',
+        feature: 'PAYMENT',
         adminId,
         reason,
         previousState: false,
@@ -47,11 +58,15 @@ export class KillSwitchService {
   }
 
   async disable(adminId: string, reason: string): Promise<void> {
-    const current = await this.isEbirrKilled();
+    const current = await this.isPaymentKilled();
     if (!current) return;
 
     const activeRecord = await this.prisma.killSwitchHistory.findFirst({
-      where: { feature: 'EBIRR_PAYMENT', endedAt: null, newState: true },
+      where: {
+        feature: { in: ['PAYMENT', 'EBIRR_PAYMENT'] as KillSwitchFeature[] },
+        endedAt: null,
+        newState: true,
+      },
       orderBy: { startedAt: 'desc' },
     });
     if (activeRecord) {
@@ -62,7 +77,7 @@ export class KillSwitchService {
     }
     await this.prisma.killSwitchHistory.create({
       data: {
-        feature: 'EBIRR_PAYMENT',
+        feature: 'PAYMENT',
         adminId,
         reason,
         previousState: true,
@@ -76,5 +91,13 @@ export class KillSwitchService {
       orderBy: { startedAt: 'desc' },
       take: 50,
     });
+  }
+
+  private async isFeatureKilled(feature: KillSwitchFeature): Promise<boolean> {
+    const latest = await this.prisma.killSwitchHistory.findFirst({
+      where: { feature },
+      orderBy: { startedAt: 'desc' },
+    });
+    return latest?.newState === true && !latest.endedAt;
   }
 }

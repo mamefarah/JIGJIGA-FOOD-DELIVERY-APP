@@ -85,7 +85,7 @@ describe('KillSwitchService', () => {
         });
 
       await expect(service.requireEbirrActive()).rejects.toThrow(
-        'eBirr payment is temporarily unavailable',
+        'Payment is temporarily unavailable. Existing paid orders continue. Please try again later.',
       );
     });
   });

@@ -7,7 +7,7 @@ import {
   Res,
 } from '@nestjs/common';
 import type { Response } from 'express';
-import { MockEbirrAdapter } from './ebirr/mock-ebirr.adapter';
+import { MockPaymentAdapter } from './providers/mock-payment.adapter';
 
 /**
  * Demo-only controller that serves a browser-accessible mock payment page.
@@ -21,7 +21,7 @@ import { MockEbirrAdapter } from './ebirr/mock-ebirr.adapter';
  */
 @Controller('payments')
 export class MockPayController {
-  constructor(private readonly adapter: MockEbirrAdapter) {}
+  constructor(private readonly adapter: MockPaymentAdapter) {}
 
   @Get('mock-pay')
   showPage(@Query('ref') ref: string, @Res() res: Response): void {

@@ -7,16 +7,15 @@ This list reflects the state after the Mock APK Sprint + Production Hardening (i
 
 ## P0 — Blockers (cannot go live without these)
 
-### 1. eBirr Live Integration
-- **Status:** Not implemented. `MockEbirrAdapter` only.
-- **Blocked by:** eBirr merchant support confirmation of:
-  - Webhook/IPN availability and format
-  - `Authorization-token` header authentication
-  - `/api/v2/merchant/transaction-info` endpoint contract
-  - `/api/v2/merchant/payment/cancel` availability and reversal window
-  - Sandbox credentials and test process
-- **Action:** Contact eBirr merchant support. Do not label as complete until confirmed in writing.
-- **Risk:** All payment flows use mock. Real money cannot be processed.
+### 1. Chapa Live Credentials / eBirr Decision
+- **Status:** Chapa Test Mode adapter implemented (`PAYMENT_PROVIDER=chapa`). Mock adapter retained (`PAYMENT_PROVIDER=mock`). Live Mode blocked at code level.
+- **Blocked by:**
+  - Chapa Test Mode credentials (`CHASECK_TEST_*`) obtained from Chapa dashboard and injected via CI/environment secret
+  - Chapa webhook secret configured and tested end-to-end
+  - Decision on whether to use Chapa as the eBirr gateway or pursue direct eBirr merchant integration
+  - If direct eBirr: merchant support must confirm webhook/IPN, auth header, transaction-status, reversal endpoint, and sandbox access in writing
+- **Action:** Obtain Chapa Test Mode credentials, set `PAYMENT_PROVIDER=chapa` in staging, run end-to-end checkout test. Do not enable `CHAPA_MODE=live` until Chapa pilot approval.
+- **Risk:** All payment flows still use mock until credentials are injected and end-to-end tested.
 
 ### 2. Real Firebase Project
 - **Status:** Stub `google-services.json` — push notifications disabled.
@@ -46,9 +45,9 @@ This list reflects the state after the Mock APK Sprint + Production Hardening (i
 - **Status:** Backend endpoint exists; Flutter app posts location updates. Not end-to-end tested with real device GPS.
 - **Action:** Test on physical device with GPS enabled. Verify customer can see rider location on order tracking screen.
 
-### 7. Refund Execution Against Live eBirr
-- **Status:** MockEbirrAdapter returns mock refund. No real money returned.
-- **Blocked by:** Item 1 (eBirr live integration).
+### 7. Refund Execution Against Live Payment Provider
+- **Status:** `ChapaAdapter.initiateRefund` implemented; calls `POST /refund` in Test Mode. `getRefundStatus` returns `REFUND_UNKNOWN` — Chapa refund-status endpoint not confirmed for Test Mode.
+- **Blocked by:** Item 1 (Chapa credentials + end-to-end test). Verify `POST /refund` behavior in Test Mode and confirm refund-status endpoint before pilot.
 
 ### 8. Admin Contact Phone
 - **Status:** `ADMIN_CONTACT_PHONE=+251XXXXXXXXX` in `.env.example`.
@@ -95,6 +94,7 @@ These items were open in earlier versions of this file and are now resolved:
 | Payment idempotency | Duplicate `initiatePayment` returns existing active intent without calling provider |
 | Refund idempotency | Unique `idempotencyKey` per admin+order; zero-amount guard added |
 | 57 unit tests across 8 suites | Ownership, cross-restaurant items, status transitions, idempotency, auth all covered |
+| Chapa Test Mode adapter | `PaymentProviderPort` + `ChapaAdapter` + `MockPaymentAdapter`; HMAC-SHA256 webhook; deduplication; `PAYMENT_PROVIDER` env switch; merchant reference `JFD-{orderId8}-{random12}`; 64 tests pass |
 
 ---
 
