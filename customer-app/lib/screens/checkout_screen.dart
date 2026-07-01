@@ -71,20 +71,17 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> with WidgetsBin
       });
       final orderId = orderRes.data['orderId'] as String;
 
-      // 2. Initiate eBirr payment — backend returns approvedUrl.
-      //    MockEbirrAdapter returns a backend-hosted demo page; LiveEbirrAdapter
-      //    will return the real eBirr redirect URL. Both use the same path below.
+      // 2. Initiate payment — backend returns checkoutUrl (Chapa hosted page or
+      //    backend-hosted mock demo page). Both use the same launch path below.
+      //    The backend verifies payment independently — never trust the redirect.
       final paymentRes = await dio.post('/payments/orders/$orderId/initiate');
-      final approvedUrl = paymentRes.data['approvedUrl'] as String?;
+      final checkoutUrl = paymentRes.data['checkoutUrl'] as String?;
 
-      if (approvedUrl != null) {
+      if (checkoutUrl != null) {
         ref.read(cartProvider.notifier).clear();
 
-        // Launch the payment URL in the system browser (works for both the
-        // backend-hosted mock page and the real eBirr redirect). The backend
-        // verifies payment via polling — never trust the redirect or app resume.
         _pendingOrderId = orderId;
-        final uri = Uri.parse(approvedUrl);
+        final uri = Uri.parse(checkoutUrl);
         if (await canLaunchUrl(uri)) {
           await launchUrl(uri, mode: LaunchMode.externalApplication);
         }
@@ -95,7 +92,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> with WidgetsBin
     } catch (e) {
       final msg = e.toString();
       setState(() => _error = msg.contains('503')
-          ? 'eBirr payment is temporarily unavailable. Please try again later.'
+          ? 'Payment is temporarily unavailable. Please try again later.'
           : 'Order failed. Please try again.');
     } finally {
       if (mounted) setState(() => _loading = false);
