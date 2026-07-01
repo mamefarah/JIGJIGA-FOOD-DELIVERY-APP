@@ -47,12 +47,17 @@ class _RiderLoginScreenState extends ConsumerState<RiderLoginScreen> {
 
       await _storage.write(key: 'rider_jwt_token', value: res.data['accessToken'] as String);
 
-      // Register FCM token
+      // Register FCM token and keep it current on rotation
       try {
-        final fcmToken = await FirebaseMessaging.instance.getToken();
+        final messaging = FirebaseMessaging.instance;
+        await messaging.requestPermission();
+        final fcmToken = await messaging.getToken();
         if (fcmToken != null) {
           await dio.patch('/auth/fcm-token', data: {'fcmToken': fcmToken});
         }
+        messaging.onTokenRefresh.listen((newToken) {
+          dio.patch('/auth/fcm-token', data: {'fcmToken': newToken});
+        });
       } catch (_) {}
 
       if (mounted) context.go('/deliveries');
