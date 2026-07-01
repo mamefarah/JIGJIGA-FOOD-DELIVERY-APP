@@ -30,8 +30,7 @@ This list reflects the state after the Mock APK Sprint + Production Hardening (i
 - **Risk:** Map-based delivery tracking non-functional; riders cannot see delivery map.
 
 ### 4. Android Package Names
-- **Status:** Default `com.example.jigjiga_customer` / `com.example.jigjiga_rider` from flutter create.
-- **Action:** Set official package names in `android/app/build.gradle` (`applicationId`) before Play Store submission. Update google-services.json and Maps key restrictions to match.
+- **Status:** ✅ Done. CI uses `flutter create --org com.jigjigafood` which generates `com.jigjigafood.jigjiga_customer` and `com.jigjigafood.jigjiga_rider`. `google-services.json.example` already matches these names. No build.gradle change needed.
 
 ---
 
@@ -102,7 +101,7 @@ These items were open in earlier versions of this file and are now resolved:
 
 | Priority | Count | Key blocker |
 |----------|-------|-------------|
-| P0       | 4     | No live eBirr, no Firebase, no Maps |
+| P0       | 3     | No live payment credentials, no Firebase, no Maps |
 | P1       | 6     | Notifications, GPS test, staging, pentest |
 | P2       | 7     | iOS, Play Store, compliance, etc. |
 
