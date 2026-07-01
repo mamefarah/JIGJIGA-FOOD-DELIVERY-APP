@@ -21,7 +21,9 @@ import { RestaurantNotificationService } from '../notifications/restaurant-notif
 @Injectable()
 export class PaymentVerificationWorker {
   private readonly logger = new Logger(PaymentVerificationWorker.name);
-  private readonly TIMEOUT_MS = Number(process.env.PAYMENT_VERIFICATION_TIMEOUT_MS ?? 30 * 60 * 1000);
+  private readonly TIMEOUT_MS = Number(
+    process.env.PAYMENT_VERIFICATION_TIMEOUT_MS ?? 30 * 60 * 1000,
+  );
 
   constructor(
     private readonly prisma: PrismaService,
@@ -54,7 +56,7 @@ export class PaymentVerificationWorker {
   }
 
   private shouldPollNow(intentId: string, ageMs: number): boolean {
-    if (ageMs < 2 * 60 * 1000) return true;  // every 5s tick = always poll
+    if (ageMs < 2 * 60 * 1000) return true; // every 5s tick = always poll
     if (ageMs < 7 * 60 * 1000) {
       // 30s intervals: only poll if age is divisible by 30s (approx)
       return ageMs % 30000 < 6000;
@@ -63,7 +65,11 @@ export class PaymentVerificationWorker {
     return ageMs % 120000 < 6000;
   }
 
-  async verify(intentId: string, providerRef: string, orderId: string): Promise<void> {
+  async verify(
+    intentId: string,
+    providerRef: string,
+    orderId: string,
+  ): Promise<void> {
     const result = await this.provider.getTransactionStatus(providerRef);
 
     await this.prisma.paymentVerificationAttempt.create({
@@ -74,10 +80,13 @@ export class PaymentVerificationWorker {
       },
     });
 
-    const newPaymentStatus: PaymentStatus | null = this.mapProviderStatus(result.status);
+    const newPaymentStatus: PaymentStatus | null = this.mapProviderStatus(
+      result.status,
+    );
     if (!newPaymentStatus) return;
 
-    const newOrderStatus: OrderStatus = newPaymentStatus === 'PAID' ? 'CONFIRMED' : 'PAYMENT_FAILED';
+    const newOrderStatus: OrderStatus =
+      newPaymentStatus === 'PAID' ? 'CONFIRMED' : 'PAYMENT_FAILED';
 
     await this.prisma.$transaction(async (tx) => {
       await tx.paymentIntent.update({
@@ -95,16 +104,22 @@ export class PaymentVerificationWorker {
     });
 
     await this.audit.log({
-      action: newPaymentStatus === 'PAID' ? 'PAYMENT_VERIFIED' : 'PAYMENT_FAILED',
+      action:
+        newPaymentStatus === 'PAID' ? 'PAYMENT_VERIFIED' : 'PAYMENT_FAILED',
       orderId,
       resourceId: intentId,
       resourceType: 'PaymentIntent',
       after: { paymentStatus: newPaymentStatus, orderStatus: newOrderStatus },
     });
 
-    this.logger.log(`Intent ${intentId}: ${newPaymentStatus} → order ${newOrderStatus}`);
+    this.logger.log(
+      `Intent ${intentId}: ${newPaymentStatus} → order ${newOrderStatus}`,
+    );
 
-    await this.customerNotification.notifyOrderStatusChange(orderId, newOrderStatus);
+    await this.customerNotification.notifyOrderStatusChange(
+      orderId,
+      newOrderStatus,
+    );
 
     // Every PAID+CONFIRMED order must notify the restaurant (PRD §5.8)
     if (newPaymentStatus === 'PAID') {
@@ -114,8 +129,14 @@ export class PaymentVerificationWorker {
 
   private async expire(intentId: string, orderId: string): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
-      await tx.paymentIntent.update({ where: { id: intentId }, data: { status: 'EXPIRED', failedAt: new Date() } });
-      await tx.foodOrder.update({ where: { id: orderId }, data: { status: 'EXPIRED' } });
+      await tx.paymentIntent.update({
+        where: { id: intentId },
+        data: { status: 'EXPIRED', failedAt: new Date() },
+      });
+      await tx.foodOrder.update({
+        where: { id: orderId },
+        data: { status: 'EXPIRED' },
+      });
     });
     await this.audit.log({
       action: 'PAYMENT_FAILED',
@@ -130,10 +151,14 @@ export class PaymentVerificationWorker {
 
   private mapProviderStatus(s: string): PaymentStatus | null {
     switch (s) {
-      case 'PAID': return 'PAID';
-      case 'FAILED': return 'PAYMENT_FAILED';
-      case 'EXPIRED': return 'EXPIRED';
-      default: return null;
+      case 'PAID':
+        return 'PAID';
+      case 'FAILED':
+        return 'PAYMENT_FAILED';
+      case 'EXPIRED':
+        return 'EXPIRED';
+      default:
+        return null;
     }
   }
 }

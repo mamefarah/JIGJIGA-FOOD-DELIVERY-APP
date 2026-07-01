@@ -21,17 +21,20 @@ export class AuthService {
     const existing = await this.prisma.user.findFirst({
       where: { OR: [{ email: dto.email }, { phone: dto.phone }] },
     });
-    if (existing) throw new ConflictException('Email or phone already registered.');
+    if (existing)
+      throw new ConflictException('Email or phone already registered.');
 
     const passwordHash = await bcrypt.hash(dto.password, 12);
+    // Public registration always creates CUSTOMER accounts.
+    // Rider accounts are created by admins after an explicit approval workflow.
     const user = await this.prisma.user.create({
       data: {
         email: dto.email,
         phone: dto.phone,
         name: dto.name,
         passwordHash,
-        role: dto.role ?? 'CUSTOMER',
-        customerProfile: dto.role === 'CUSTOMER' || !dto.role ? { create: {} } : undefined,
+        role: 'CUSTOMER',
+        customerProfile: { create: {} },
       },
     });
 
@@ -39,11 +42,14 @@ export class AuthService {
   }
 
   async login(dto: LoginDto) {
-    const user = await this.prisma.user.findUnique({ where: { email: dto.email } });
+    const user = await this.prisma.user.findUnique({
+      where: { email: dto.email },
+    });
     if (!user || !(await bcrypt.compare(dto.password, user.passwordHash))) {
       throw new UnauthorizedException('Invalid credentials.');
     }
-    if (!user.isActive) throw new UnauthorizedException('Account is suspended.');
+    if (!user.isActive)
+      throw new UnauthorizedException('Account is suspended.');
     return this.signToken({ sub: user.id, email: user.email, role: user.role });
   }
 
@@ -63,6 +69,9 @@ export class AuthService {
   }
 
   private signToken(payload: AuthUser) {
-    return { accessToken: this.jwtService.sign(payload), user: { role: payload.role } };
+    return {
+      accessToken: this.jwtService.sign(payload),
+      user: { role: payload.role },
+    };
   }
 }

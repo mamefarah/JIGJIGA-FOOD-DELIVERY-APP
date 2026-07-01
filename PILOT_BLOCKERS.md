@@ -1,0 +1,87 @@
+# Pilot Blockers
+
+These items **must be resolved before any production or closed-beta deployment**.
+This list reflects the state after the Mock APK Sprint (internal demo only).
+
+---
+
+## P0 — Blockers (cannot go live without these)
+
+### 1. eBirr Live Integration
+- **Status:** Not implemented. `MockEbirrAdapter` only.
+- **Blocked by:** eBirr merchant support confirmation of:
+  - Webhook/IPN availability and format
+  - `Authorization-token` header authentication
+  - `/api/v2/merchant/transaction-info` endpoint contract
+  - `/api/v2/merchant/payment/cancel` availability and reversal window
+  - Sandbox credentials and test process
+- **Action:** Contact eBirr merchant support. Do not label as complete until confirmed in writing.
+- **Risk:** All payment flows use mock. Real money cannot be processed.
+
+### 2. Real Firebase Project
+- **Status:** Stub `google-services.json` — push notifications disabled.
+- **Blocked by:** Firebase project creation with real package names and SHA-1 fingerprints.
+- **Action:** Create Firebase project, add Android apps (customer + rider with correct package names), download real `google-services.json`, add to apps (not committed to repo — use CI secrets or secure distribution).
+- **Risk:** Customers and riders receive no order status push notifications.
+
+### 3. Real Google Maps API Key
+- **Status:** Stub key — maps show "Developer Error" watermark.
+- **Blocked by:** Google Cloud Console Maps API key with Android app restrictions.
+- **Action:** Create Maps API key, restrict to customer and rider package names, inject via CI secret or build flavor.
+- **Risk:** Map-based delivery tracking non-functional; riders cannot see delivery map.
+
+### 4. Android Package Names
+- **Status:** Default `com.example.jigjiga_customer` / `com.example.jigjiga_rider` from flutter create.
+- **Action:** Set official package names in `android/app/build.gradle` (`applicationId`) before Play Store submission. Update google-services.json and Maps key restrictions to match.
+
+---
+
+## P1 — Required Before Closed Beta
+
+### 5. Restaurant Notification (Real WhatsApp/SMS)
+- **Status:** Stub — logs only. No real notification sent.
+- **Action:** Integrate Twilio or Africa's Talking in `RestaurantNotificationService`. Test with real restaurant phone numbers.
+
+### 6. Rider GPS Tracking
+- **Status:** Backend endpoint exists; Flutter app posts location updates. Not end-to-end tested with real device GPS.
+- **Action:** Test on physical device with GPS enabled. Verify customer can see rider location on order tracking screen.
+
+### 7. Refund Execution Against Live eBirr
+- **Status:** MockEbirrAdapter returns mock refund. No real money returned.
+- **Blocked by:** Item 1 (eBirr live integration).
+
+### 8. Admin Contact Phone
+- **Status:** `ADMIN_CONTACT_PHONE=+251XXXXXXXXX` in `.env.example`.
+- **Action:** Set real admin contact phone number in production environment.
+
+### 9. Staging Environment
+- **Status:** No staging server. All testing is local.
+- **Action:** Deploy backend to a staging server with a real PostgreSQL instance before any external testing.
+
+### 10. Security Audit
+- **Status:** Role-based and object-level authorization implemented. No penetration test performed.
+- **Action:** Review all order, payment, and refund endpoints against OWASP Top 10 before production.
+
+---
+
+## P2 — Before Public Launch
+
+- iOS support (currently Android only)
+- Production Google Play internal testing track
+- Rate limiting on payment initiation endpoint
+- GDPR/data retention policy for Ethiopian regulatory compliance
+- Configurable commission rates per restaurant (currently hardcoded 0.08)
+- Real-time order status push via FCM (currently polling)
+- Restaurant-facing app or portal
+
+---
+
+## Summary
+
+| Priority | Count | Key blocker |
+|----------|-------|-------------|
+| P0       | 4     | No live eBirr, no Firebase, no Maps |
+| P1       | 6     | Notifications, GPS test, refund execution |
+| P2       | 7     | iOS, Play Store, compliance, etc. |
+
+**This build is internal demo only.** Do not distribute APKs publicly or process real orders until P0 blockers are resolved.

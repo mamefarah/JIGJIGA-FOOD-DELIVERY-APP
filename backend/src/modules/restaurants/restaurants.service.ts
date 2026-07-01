@@ -1,6 +1,9 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma.service';
-import { FeatureFlagsService, FLAGS } from '../feature-flags/feature-flags.service';
+import {
+  FeatureFlagsService,
+  FLAGS,
+} from '../feature-flags/feature-flags.service';
 import { CreateRestaurantDto } from './dto/create-restaurant.dto';
 import { CreateMenuItemDto } from './dto/create-menu-item.dto';
 
@@ -15,7 +18,12 @@ export class RestaurantsService {
     await this.flags.requireEnabled(FLAGS.FOOD_DELIVERY_ENABLED);
     return this.prisma.restaurant.findMany({
       where: { isActive: true },
-      include: { categories: { where: { isActive: true }, include: { menuItems: { where: { isAvailable: true } } } } },
+      include: {
+        categories: {
+          where: { isActive: true },
+          include: { menuItems: { where: { isAvailable: true } } },
+        },
+      },
     });
   }
 
@@ -23,7 +31,12 @@ export class RestaurantsService {
     await this.flags.requireEnabled(FLAGS.FOOD_DELIVERY_ENABLED);
     const r = await this.prisma.restaurant.findUnique({
       where: { id },
-      include: { categories: { where: { isActive: true }, include: { menuItems: { where: { isAvailable: true } } } } },
+      include: {
+        categories: {
+          where: { isActive: true },
+          include: { menuItems: { where: { isAvailable: true } } },
+        },
+      },
     });
     if (!r) throw new NotFoundException('Restaurant not found.');
     return r;
@@ -37,7 +50,11 @@ export class RestaurantsService {
     return this.prisma.restaurant.update({ where: { id }, data: dto });
   }
 
-  async createMenuItem(restaurantId: string, categoryId: string, dto: CreateMenuItemDto) {
+  async createMenuItem(
+    restaurantId: string,
+    categoryId: string,
+    dto: CreateMenuItemDto,
+  ) {
     const category = await this.prisma.restaurantCategory.findFirst({
       where: { id: categoryId, restaurantId },
     });

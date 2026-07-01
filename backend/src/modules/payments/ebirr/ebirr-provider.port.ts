@@ -42,7 +42,13 @@ export interface CancelTransactionResult {
 }
 
 export abstract class EbirrProviderPort {
-  abstract initiatePayment(input: InitiatePaymentInput): Promise<InitiatePaymentResult>;
-  abstract getTransactionStatus(providerRef: string): Promise<TransactionStatusResult>;
-  abstract cancelTransaction(input: CancelTransactionInput): Promise<CancelTransactionResult>;
+  abstract initiatePayment(
+    input: InitiatePaymentInput,
+  ): Promise<InitiatePaymentResult>;
+  abstract getTransactionStatus(
+    providerRef: string,
+  ): Promise<TransactionStatusResult>;
+  abstract cancelTransaction(
+    input: CancelTransactionInput,
+  ): Promise<CancelTransactionResult>;
 }

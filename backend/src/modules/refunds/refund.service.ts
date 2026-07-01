@@ -8,7 +8,10 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { EbirrProviderPort } from '../payments/ebirr/ebirr-provider.port';
-import { FeatureFlagsService, FLAGS } from '../feature-flags/feature-flags.service';
+import {
+  FeatureFlagsService,
+  FLAGS,
+} from '../feature-flags/feature-flags.service';
 
 // Order statuses from which an admin can initiate a refund
 const REFUNDABLE_STATUSES = [
@@ -43,7 +46,11 @@ export class RefundService {
    * - Records full audit trail with adminId.
    * PRD §5.10, §5.11.
    */
-  async initiateRefund(orderId: string, adminId: string, reason: string): Promise<{ refundId: string }> {
+  async initiateRefund(
+    orderId: string,
+    adminId: string,
+    reason: string,
+  ): Promise<{ refundId: string }> {
     await this.flags.requireEnabled(FLAGS.REFUND_FLOW_ENABLED);
 
     const order = await this.prisma.foodOrder.findUnique({
@@ -53,14 +60,21 @@ export class RefundService {
     if (!order) throw new NotFoundException('Order not found.');
 
     if (!REFUNDABLE_STATUSES.includes(order.status)) {
-      throw new BadRequestException(`Order in status ${order.status} is not eligible for refund.`);
+      throw new BadRequestException(
+        `Order in status ${order.status} is not eligible for refund.`,
+      );
     }
 
     const intent = order.paymentIntents[0];
-    if (!intent) throw new BadRequestException('No payment intent found for this order.');
+    if (!intent)
+      throw new BadRequestException('No payment intent found for this order.');
+    if (Number(intent.amount) <= 0)
+      throw new BadRequestException('Payment intent has no paid amount to refund.');
 
     const idempotencyKey = `refund:${orderId}:${adminId}`;
-    const existing = await this.prisma.refund.findUnique({ where: { idempotencyKey } });
+    const existing = await this.prisma.refund.findUnique({
+      where: { idempotencyKey },
+    });
     if (existing) {
       this.logger.log(`Idempotent refund return for order ${orderId}`);
       return { refundId: existing.id };
@@ -68,7 +82,9 @@ export class RefundService {
 
     const flagSuspicious = SUSPICIOUS_POST_PICKUP.includes(order.status);
     if (flagSuspicious) {
-      this.logger.warn(`SUSPICIOUS: refund requested after ${order.status} for order ${orderId} by admin ${adminId}`);
+      this.logger.warn(
+        `SUSPICIOUS: refund requested after ${order.status} for order ${orderId} by admin ${adminId}`,
+      );
     }
 
     const refund = await this.prisma.refund.create({
@@ -94,7 +110,10 @@ export class RefundService {
       await this.prisma.refundAttempt.create({
         data: {
           refundId: refund.id,
-          rawRequest: { providerRef: intent.providerRef, amount: Number(intent.amount) } as Prisma.InputJsonValue,
+          rawRequest: {
+            providerRef: intent.providerRef,
+            amount: Number(intent.amount),
+          },
           rawResponse: result.rawResponse as Prisma.InputJsonValue,
         },
       });
@@ -110,8 +129,18 @@ export class RefundService {
     const orderStatus = success ? 'REFUNDED' : 'REFUND_FAILED';
 
     await this.prisma.$transaction(async (tx) => {
-      await tx.refund.update({ where: { id: refund.id }, data: { status: refundStatus, processedAt: success ? new Date() : undefined, failedAt: !success ? new Date() : undefined } });
-      await tx.foodOrder.update({ where: { id: orderId }, data: { status: orderStatus } });
+      await tx.refund.update({
+        where: { id: refund.id },
+        data: {
+          status: refundStatus,
+          processedAt: success ? new Date() : undefined,
+          failedAt: !success ? new Date() : undefined,
+        },
+      });
+      await tx.foodOrder.update({
+        where: { id: orderId },
+        data: { status: orderStatus },
+      });
     });
 
     await this.audit.log({
@@ -130,12 +159,22 @@ export class RefundService {
   /** Daily collusion summary for Super Admin (PRD §5.11). */
   async getDailyRiskSummary(date?: Date): Promise<Record<string, unknown>> {
     const day = date ?? new Date();
-    const start = new Date(day); start.setHours(0, 0, 0, 0);
-    const end = new Date(day); end.setHours(23, 59, 59, 999);
+    const start = new Date(day);
+    start.setHours(0, 0, 0, 0);
+    const end = new Date(day);
+    end.setHours(23, 59, 59, 999);
 
     const refunds = await this.prisma.refund.findMany({
       where: { createdAt: { gte: start, lte: end } },
-      include: { paymentIntent: { include: { order: { include: { restaurant: true, rider: true, customer: true } } } } },
+      include: {
+        paymentIntent: {
+          include: {
+            order: {
+              include: { restaurant: true, rider: true, customer: true },
+            },
+          },
+        },
+      },
     });
 
     const byAdmin: Record<string, number> = {};
@@ -161,8 +200,13 @@ export class RefundService {
 
     const repeated = (ids: string[]) =>
       Object.entries(
-        ids.reduce<Record<string, number>>((acc, id) => { acc[id] = (acc[id] ?? 0) + 1; return acc; }, {}),
-      ).filter(([, c]) => c > 1).map(([id, count]) => ({ id, count }));
+        ids.reduce<Record<string, number>>((acc, id) => {
+          acc[id] = (acc[id] ?? 0) + 1;
+          return acc;
+        }, {}),
+      )
+        .filter(([, c]) => c > 1)
+        .map(([id, count]) => ({ id, count }));
 
     return {
       date: start.toISOString(),

@@ -1,4 +1,5 @@
 import { Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { PaymentIntentService } from './payment-intent.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
@@ -13,13 +14,20 @@ export class PaymentsController {
 
   @Post('orders/:orderId/initiate')
   @Roles('CUSTOMER')
-  initiatePayment(@Param('orderId') orderId: string, @CurrentUser() user: AuthUser) {
+  @Throttle({ default: { ttl: 60_000, limit: 5 } })
+  initiatePayment(
+    @Param('orderId') orderId: string,
+    @CurrentUser() user: AuthUser,
+  ) {
     return this.svc.initiatePayment(orderId, user.sub);
   }
 
   @Get('intents/:intentId/status')
   @Roles('CUSTOMER')
-  getStatus(@Param('intentId') intentId: string, @CurrentUser() user: AuthUser) {
+  getStatus(
+    @Param('intentId') intentId: string,
+    @CurrentUser() user: AuthUser,
+  ) {
     return this.svc.getIntentStatus(intentId, user.sub);
   }
 }

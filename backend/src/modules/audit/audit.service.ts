@@ -13,21 +13,33 @@ export interface AuditEntry {
   metadata?: Record<string, unknown>;
 }
 
+type TxClient = Prisma.TransactionClient;
+
 @Injectable()
 export class AuditService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async log(entry: AuditEntry): Promise<void> {
-    await this.prisma.auditLog.create({
+  async log(entry: AuditEntry, tx?: TxClient): Promise<void> {
+    const client = tx ?? this.prisma;
+    await client.auditLog.create({
       data: {
         action: entry.action,
         actorId: entry.actorId ?? null,
         orderId: entry.orderId ?? null,
         resourceId: entry.resourceId ?? null,
         resourceType: entry.resourceType ?? null,
-        before: entry.before !== undefined ? (entry.before as Prisma.InputJsonValue) : Prisma.JsonNull,
-        after: entry.after !== undefined ? (entry.after as Prisma.InputJsonValue) : Prisma.JsonNull,
-        metadata: entry.metadata !== undefined ? (entry.metadata as Prisma.InputJsonValue) : Prisma.JsonNull,
+        before:
+          entry.before !== undefined
+            ? (entry.before as Prisma.InputJsonValue)
+            : Prisma.JsonNull,
+        after:
+          entry.after !== undefined
+            ? (entry.after as Prisma.InputJsonValue)
+            : Prisma.JsonNull,
+        metadata:
+          entry.metadata !== undefined
+            ? (entry.metadata as Prisma.InputJsonValue)
+            : Prisma.JsonNull,
       },
     });
   }

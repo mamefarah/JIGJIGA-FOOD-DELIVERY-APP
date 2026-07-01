@@ -1,6 +1,11 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { initializeApp, getApps, cert, type ServiceAccount } from 'firebase-admin/app';
+import {
+  initializeApp,
+  getApps,
+  cert,
+  type ServiceAccount,
+} from 'firebase-admin/app';
 import { getMessaging } from 'firebase-admin/messaging';
 
 export type FcmPayload = {
@@ -19,7 +24,9 @@ export class FcmNotificationService implements OnModuleInit {
   onModuleInit() {
     const raw = this.config.get<string>('FIREBASE_SERVICE_ACCOUNT_JSON');
     if (!raw) {
-      this.logger.warn('FIREBASE_SERVICE_ACCOUNT_JSON not set — FCM notifications disabled');
+      this.logger.warn(
+        'FIREBASE_SERVICE_ACCOUNT_JSON not set — FCM notifications disabled',
+      );
       return;
     }
 
@@ -53,14 +60,22 @@ export class FcmNotificationService implements OnModuleInit {
       });
       return true;
     } catch (err) {
-      this.logger.error(`FCM send failed for token ${fcmToken.slice(0, 12)}...`, err);
+      this.logger.error(
+        `FCM send failed for token ${fcmToken.slice(0, 12)}...`,
+        err,
+      );
       return false;
     }
   }
 
-  async sendToMultiple(fcmTokens: string[], payload: FcmPayload): Promise<{ success: number; failure: number }> {
+  async sendToMultiple(
+    fcmTokens: string[],
+    payload: FcmPayload,
+  ): Promise<{ success: number; failure: number }> {
     if (!this.initialized || fcmTokens.length === 0) {
-      this.logger.debug(`[FCM STUB] multicast to ${fcmTokens.length} devices: ${payload.title}`);
+      this.logger.debug(
+        `[FCM STUB] multicast to ${fcmTokens.length} devices: ${payload.title}`,
+      );
       return { success: 0, failure: fcmTokens.length };
     }
 

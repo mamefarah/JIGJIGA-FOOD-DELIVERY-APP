@@ -1,4 +1,13 @@
-import { Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { RefundService } from './refund.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
@@ -13,6 +22,7 @@ export class RefundController {
 
   @Post(':orderId')
   @Roles('ADMIN', 'SUPER_ADMIN')
+  @Throttle({ default: { ttl: 60_000, limit: 5 } })
   initiateRefund(
     @Param('orderId') orderId: string,
     @Body('reason') reason: string,

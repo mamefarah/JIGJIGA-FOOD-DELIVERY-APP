@@ -11,7 +11,12 @@ export class UnitEconomicsService {
    */
   async getPilotSummary(): Promise<Record<string, unknown>> {
     const all = await this.prisma.unitEconomics.findMany();
-    if (all.length === 0) return { totalOrders: 0, positiveMarginCount: 0, positiveMarginPct: null };
+    if (all.length === 0)
+      return {
+        totalOrders: 0,
+        positiveMarginCount: 0,
+        positiveMarginPct: null,
+      };
 
     const positive = all.filter((r) => Number(r.contributionMargin) > 0).length;
     const pct = (positive / all.length) * 100;
@@ -23,7 +28,8 @@ export class UnitEconomicsService {
       positiveMarginPct: pct.toFixed(1),
       meetsTarget: pct >= 70,
       avgContributionMargin: (
-        all.reduce((sum, r) => sum + Number(r.contributionMargin), 0) / all.length
+        all.reduce((sum, r) => sum + Number(r.contributionMargin), 0) /
+        all.length
       ).toFixed(2),
     };
   }
@@ -32,8 +38,15 @@ export class UnitEconomicsService {
    * Post-pilot rolling 3-week check: average contribution must remain positive.
    * PRD §11 post-pilot metric.
    */
-  async getRollingWeeklyAverage(weeksBack = 3): Promise<Record<string, unknown>> {
-    const results: Array<{ weekStart: string; avgMargin: number; orders: number; positive: boolean }> = [];
+  async getRollingWeeklyAverage(
+    weeksBack = 3,
+  ): Promise<Record<string, unknown>> {
+    const results: Array<{
+      weekStart: string;
+      avgMargin: number;
+      orders: number;
+      positive: boolean;
+    }> = [];
 
     for (let w = 0; w < weeksBack; w++) {
       const end = new Date();
@@ -45,10 +58,16 @@ export class UnitEconomicsService {
         where: { calculatedAt: { gte: start, lt: end } },
       });
       const avg = rows.length
-        ? rows.reduce((s, r) => s + Number(r.contributionMargin), 0) / rows.length
+        ? rows.reduce((s, r) => s + Number(r.contributionMargin), 0) /
+          rows.length
         : 0;
 
-      results.push({ weekStart: start.toISOString().split('T')[0], avgMargin: parseFloat(avg.toFixed(2)), orders: rows.length, positive: avg > 0 });
+      results.push({
+        weekStart: start.toISOString().split('T')[0],
+        avgMargin: parseFloat(avg.toFixed(2)),
+        orders: rows.length,
+        positive: avg > 0,
+      });
     }
 
     const allPositive = results.every((r) => r.orders === 0 || r.positive);

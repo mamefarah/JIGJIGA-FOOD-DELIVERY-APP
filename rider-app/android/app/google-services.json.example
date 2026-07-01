@@ -1,0 +1,19 @@
+{
+  "project_info": {
+    "project_number": "000000000000",
+    "project_id": "jigjiga-rider-demo",
+    "storage_bucket": "jigjiga-rider-demo.appspot.com"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:000000000000:android:1111111111111111111111",
+        "android_client_info": { "package_name": "com.example.jigjiga_rider" }
+      },
+      "oauth_client": [],
+      "api_key": [{ "current_key": "DEMO_STUB_KEY_NOT_FOR_PRODUCTION" }],
+      "services": { "appinvite_service": { "other_platform_oauth_client": [] } }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,4 +1,8 @@
-import { BadRequestException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import {
+  BadRequestException,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { PaymentIntentService } from '../payment-intent.service';
 import { PrismaService } from '../../../prisma.service';
@@ -9,7 +13,12 @@ import { EbirrProviderPort } from '../ebirr/ebirr-provider.port';
 
 const mockPrisma = {
   foodOrder: { findUnique: jest.fn(), update: jest.fn() },
-  paymentIntent: { findFirst: jest.fn(), count: jest.fn(), create: jest.fn(), update: jest.fn() },
+  paymentIntent: {
+    findFirst: jest.fn(),
+    count: jest.fn(),
+    create: jest.fn(),
+    update: jest.fn(),
+  },
   $transaction: jest.fn(),
 };
 
@@ -21,7 +30,9 @@ const mockProvider: Partial<EbirrProviderPort> = {
   }),
 };
 
-const mockKillSwitch = { requireEbirrActive: jest.fn().mockResolvedValue(undefined) };
+const mockKillSwitch = {
+  requireEbirrActive: jest.fn().mockResolvedValue(undefined),
+};
 const mockFlags = { requireEnabled: jest.fn().mockResolvedValue(undefined) };
 const mockAudit = { log: jest.fn().mockResolvedValue(undefined) };
 
@@ -79,13 +90,21 @@ describe('PaymentIntentService', () => {
       mockPrisma.foodOrder.findUnique.mockResolvedValue(baseOrder);
       mockPrisma.paymentIntent.findFirst.mockResolvedValue(null);
       mockPrisma.paymentIntent.count.mockResolvedValue(0);
-      mockPrisma.$transaction.mockImplementation(async (fn: (tx: typeof mockPrisma) => Promise<unknown>) => {
-        return fn({
-          ...mockPrisma,
-          paymentIntent: { ...mockPrisma.paymentIntent, create: jest.fn().mockResolvedValue({ id: 'new-intent', status: 'AWAITING_VERIFICATION' }) },
-          foodOrder: { ...mockPrisma.foodOrder, update: jest.fn() },
-        });
-      });
+      mockPrisma.$transaction.mockImplementation(
+        async (fn: (tx: typeof mockPrisma) => Promise<unknown>) => {
+          return fn({
+            ...mockPrisma,
+            paymentIntent: {
+              ...mockPrisma.paymentIntent,
+              create: jest.fn().mockResolvedValue({
+                id: 'new-intent',
+                status: 'AWAITING_VERIFICATION',
+              }),
+            },
+            foodOrder: { ...mockPrisma.foodOrder, update: jest.fn() },
+          });
+        },
+      );
 
       const result = await service.initiatePayment(orderId, customerId);
 
@@ -98,22 +117,50 @@ describe('PaymentIntentService', () => {
         ...baseOrder,
         customer: { userId: 'other-user' },
       });
-      await expect(service.initiatePayment(orderId, customerId)).rejects.toThrow(BadRequestException);
+      await expect(
+        service.initiatePayment(orderId, customerId),
+      ).rejects.toThrow(BadRequestException);
     });
 
     it('rejects when kill switch is active', async () => {
-      mockKillSwitch.requireEbirrActive.mockRejectedValue(new ServiceUnavailableException('eBirr unavailable'));
-      await expect(service.initiatePayment(orderId, customerId)).rejects.toThrow(ServiceUnavailableException);
+      mockKillSwitch.requireEbirrActive.mockRejectedValue(
+        new ServiceUnavailableException('eBirr unavailable'),
+      );
+      await expect(
+        service.initiatePayment(orderId, customerId),
+      ).rejects.toThrow(ServiceUnavailableException);
     });
 
     it('rejects when eBirr feature flag is disabled', async () => {
-      mockFlags.requireEnabled.mockRejectedValue(new ServiceUnavailableException('Feature disabled'));
-      await expect(service.initiatePayment(orderId, customerId)).rejects.toThrow(ServiceUnavailableException);
+      mockFlags.requireEnabled.mockRejectedValue(
+        new ServiceUnavailableException('Feature disabled'),
+      );
+      await expect(
+        service.initiatePayment(orderId, customerId),
+      ).rejects.toThrow(ServiceUnavailableException);
     });
 
     it('throws NotFoundException for missing order', async () => {
       mockPrisma.foodOrder.findUnique.mockResolvedValue(null);
-      await expect(service.initiatePayment(orderId, customerId)).rejects.toThrow(NotFoundException);
+      await expect(
+        service.initiatePayment(orderId, customerId),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it('duplicate initiation is safe: returns same intent without double-charging (D3)', async () => {
+      mockPrisma.foodOrder.findUnique.mockResolvedValue(baseOrder);
+      mockPrisma.paymentIntent.findFirst.mockResolvedValue({
+        id: 'existing-intent',
+        approvedUrl: 'https://ebirr.mock/pay?ref=MOCK-001',
+        status: 'PENDING_PAYMENT',
+      });
+
+      const first = await service.initiatePayment(orderId, customerId);
+      const second = await service.initiatePayment(orderId, customerId);
+
+      expect(first.intentId).toBe('existing-intent');
+      expect(second.intentId).toBe('existing-intent');
+      expect(mockProvider.initiatePayment).not.toHaveBeenCalled();
     });
   });
 });
