@@ -34,7 +34,9 @@ function makeMockPrisma(overrides: Record<string, unknown> = {}) {
     menuItem: { findMany: jest.fn().mockResolvedValue([menuItem]) },
     riderProfile: { findUnique: jest.fn() },
     foodOrder: {
-      create: jest.fn().mockResolvedValue({ id: 'order-1', orderNumber: 'JFD-1' }),
+      create: jest
+        .fn()
+        .mockResolvedValue({ id: 'order-1', orderNumber: 'JFD-1' }),
       findUnique: jest.fn(),
       findMany: jest.fn(),
       updateMany: jest.fn(),
@@ -45,7 +47,11 @@ function makeMockPrisma(overrides: Record<string, unknown> = {}) {
       .fn()
       .mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) =>
         fn({
-          foodOrder: { create: jest.fn().mockResolvedValue({ id: 'order-1', orderNumber: 'JFD-1' }) },
+          foodOrder: {
+            create: jest
+              .fn()
+              .mockResolvedValue({ id: 'order-1', orderNumber: 'JFD-1' }),
+          },
           auditLog: { create: jest.fn() },
         }),
       ),
@@ -96,7 +102,9 @@ describe('OrdersService.createOrder', () => {
   it('rejects an order when the restaurant is closed', async () => {
     const svc = await buildService({
       restaurant: {
-        findUnique: jest.fn().mockResolvedValue({ ...restaurant, isOpen: false }),
+        findUnique: jest
+          .fn()
+          .mockResolvedValue({ ...restaurant, isOpen: false }),
       },
     });
     await expect(svc.createOrder('user-1', validDto)).rejects.toBeInstanceOf(
@@ -107,7 +115,9 @@ describe('OrdersService.createOrder', () => {
   it('rejects an order when the restaurant is inactive', async () => {
     const svc = await buildService({
       restaurant: {
-        findUnique: jest.fn().mockResolvedValue({ ...restaurant, isActive: false }),
+        findUnique: jest
+          .fn()
+          .mockResolvedValue({ ...restaurant, isActive: false }),
       },
     });
     await expect(svc.createOrder('user-1', validDto)).rejects.toBeInstanceOf(
@@ -134,9 +144,9 @@ describe('OrdersService.createOrder', () => {
         { menuItemId: 'item-1', quantity: 2 },
       ],
     };
-    await expect(svc.createOrder('user-1', dtoWithDupes)).rejects.toBeInstanceOf(
-      BadRequestException,
-    );
+    await expect(
+      svc.createOrder('user-1', dtoWithDupes),
+    ).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it('throws NotFoundException when customer profile does not exist', async () => {
@@ -249,7 +259,9 @@ describe('OrdersService.updateOrderStatus', () => {
         findUnique: jest.fn().mockResolvedValue({ id: 'rider-1' }),
       },
       foodOrder: {
-        findUnique: jest.fn().mockResolvedValue({ ...baseOrder, status: orderStatus }),
+        findUnique: jest
+          .fn()
+          .mockResolvedValue({ ...baseOrder, status: orderStatus }),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
     });

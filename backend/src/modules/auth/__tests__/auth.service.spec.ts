@@ -73,7 +73,9 @@ describe('AuthService.register', () => {
         create: jest.fn(),
       },
     });
-    await expect(svc.register(validDto)).rejects.toBeInstanceOf(ConflictException);
+    await expect(svc.register(validDto)).rejects.toBeInstanceOf(
+      ConflictException,
+    );
   });
 
   it('returns a JWT token on successful registration', async () => {
