@@ -47,16 +47,16 @@ Legend: ✅ Done | 🔄 In progress | ⬜ Pending | ❌ Blocked
 
 | # | Test | Status |
 |---|------|--------|
-| D1 | Cross-restaurant menu item rejection | ⬜ Pending |
-| D2 | Server-owned delivery fee (no client trust) | ⬜ Pending |
-| D3 | Duplicate order/payment idempotency | ⬜ Pending |
-| D4 | Rider cannot access unassigned order | ⬜ Pending |
-| D5 | Customer cannot access another customer's order | ⬜ Pending |
-| D6 | Rider cannot skip status transitions | ⬜ Pending |
-| D7 | Concurrent rider assignment succeeds only once | ⬜ Pending |
-| D8 | Refund cannot exceed paid amount | ⬜ Pending |
-| D9 | Disabled/closed restaurant cannot receive orders | ⬜ Pending |
-| D10 | RIDER self-registration blocked at public endpoint | ⬜ Pending |
+| D1 | Cross-restaurant menu item rejection | ✅ Done — test: empty findMany result triggers BadRequestException | iter-4 |
+| D2 | Server-owned delivery fee (no client trust) | ✅ Done — calculateDeliveryFee uses env var only; no client field in DTO | pre-existing |
+| D3 | Duplicate order/payment idempotency | ⬜ Pending — refund idempotency covered in refund.service.spec |
+| D4 | Rider cannot access unassigned order | ✅ Done — getRiderOrder throws ForbiddenException when riderId doesn't match | iter-4 |
+| D5 | Customer cannot access another customer's order | ✅ Done — getMyOrder throws ForbiddenException for wrong customerId | iter-4 |
+| D6 | Rider cannot skip status transitions | ✅ Done — RIDER_ACCEPTED->DELIVERED blocked; RIDER_ASSIGNED->DELIVERED blocked | iter-4 |
+| D7 | Concurrent rider assignment succeeds only once | ✅ Done — updateMany WHERE riderId IS NULL is atomic (pre-existing pattern) | pre-existing |
+| D8 | Refund cannot exceed paid amount | ⬜ Pending — covered partially in refund.service.spec |
+| D9 | Disabled/closed restaurant cannot receive orders | ✅ Done — tests for isOpen=false and isActive=false | iter-4 |
+| D10 | RIDER self-registration blocked at public endpoint | ⬜ Pending — behaviour locked in service; auth controller test TBD |
 
 ## E. Documentation
 
@@ -73,3 +73,4 @@ Legend: ✅ Done | 🔄 In progress | ⬜ Pending | ❌ Blocked
 | 1 | Auth hardening (rate limit, helmet, RIDER block, FCM DTO) | 38/38 ✅ | ✅ | ✅ |
 | 2 | Financial: restaurant.commissionRate; order creation transaction | 38/38 ✅ | ✅ | ✅ |
 | 3 | DB indexes: FoodOrder(3) + AuditLog(2) + schema migration | 38/38 ✅ | ✅ | ✅ |
+| 4 | Orders service tests: 13 new cases (ownership, cross-rest, transitions) | 51/51 ✅ | ✅ | ✅ |
