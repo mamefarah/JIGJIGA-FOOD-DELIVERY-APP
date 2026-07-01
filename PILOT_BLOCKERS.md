@@ -1,7 +1,7 @@
 # Pilot Blockers
 
 These items **must be resolved before any production or closed-beta deployment**.
-This list reflects the state after the Mock APK Sprint (internal demo only).
+This list reflects the state after the Mock APK Sprint + Production Hardening (internal demo only).
 
 ---
 
@@ -59,7 +59,7 @@ This list reflects the state after the Mock APK Sprint (internal demo only).
 - **Action:** Deploy backend to a staging server with a real PostgreSQL instance before any external testing.
 
 ### 10. Security Audit
-- **Status:** Role-based and object-level authorization implemented. No penetration test performed.
+- **Status:** Application-level hardening complete (see below). No penetration test performed.
 - **Action:** Review all order, payment, and refund endpoints against OWASP Top 10 before production.
 
 ---
@@ -68,11 +68,33 @@ This list reflects the state after the Mock APK Sprint (internal demo only).
 
 - iOS support (currently Android only)
 - Production Google Play internal testing track
-- Rate limiting on payment initiation endpoint
 - GDPR/data retention policy for Ethiopian regulatory compliance
-- Configurable commission rates per restaurant (currently hardcoded 0.08)
 - Real-time order status push via FCM (currently polling)
 - Restaurant-facing app or portal
+- Rider self-service application/approval flow (currently admin-created accounts only)
+- Email/phone verification on registration
+
+---
+
+## ✅ Completed (Production Hardening — merged 2026-07-01)
+
+These items were open in earlier versions of this file and are now resolved:
+
+| Item | Fix |
+|------|-----|
+| Rate limiting on login, register, payment initiation, and refund endpoints | `@Throttle` applied via `ThrottlerModule`; 10 req/60s on auth, 5 req/60s on payment + refund, 60 req/60s global |
+| Helmet security headers | `helmet()` applied in `main.ts` |
+| Public RIDER self-registration | `RegisterDto` has no role field; `AuthService.register` hardcodes `CUSTOMER` |
+| FCM token DTO validation | `UpdateFcmTokenDto` with `@IsString @MaxLength(512)` |
+| Phone format validation | E.164-compatible `@Matches` regex on `RegisterDto` |
+| Configurable commission rate per restaurant | `triggerUnitEconomics` reads `restaurant.commissionRate`; no longer hardcoded 0.08 |
+| Commission rate snapshotted per order | `UnitEconomics.appliedCommissionRate` column added (migration `20260701000100`) |
+| Floating-point money arithmetic | Integer centimes arithmetic in `createOrder`; no IEEE-754 accumulation |
+| Order creation atomicity | `createOrder` wraps `foodOrder.create` + `audit.log` in `prisma.$transaction()` |
+| Missing DB indexes | `FoodOrder(customerId,status)`, `(riderId,status)`, `(status,createdAt)`; `AuditLog(orderId)`, `(actorId,createdAt)` |
+| Payment idempotency | Duplicate `initiatePayment` returns existing active intent without calling provider |
+| Refund idempotency | Unique `idempotencyKey` per admin+order; zero-amount guard added |
+| 57 unit tests across 8 suites | Ownership, cross-restaurant items, status transitions, idempotency, auth all covered |
 
 ---
 
@@ -81,7 +103,7 @@ This list reflects the state after the Mock APK Sprint (internal demo only).
 | Priority | Count | Key blocker |
 |----------|-------|-------------|
 | P0       | 4     | No live eBirr, no Firebase, no Maps |
-| P1       | 6     | Notifications, GPS test, refund execution |
+| P1       | 6     | Notifications, GPS test, staging, pentest |
 | P2       | 7     | iOS, Play Store, compliance, etc. |
 
 **This build is internal demo only.** Do not distribute APKs publicly or process real orders until P0 blockers are resolved.
