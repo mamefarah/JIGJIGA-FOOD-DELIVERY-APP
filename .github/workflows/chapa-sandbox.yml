@@ -1,0 +1,74 @@
+name: Chapa Sandbox — manual check
+
+# This workflow is triggered manually only.
+# It validates the Chapa Test Mode secret is present and correctly configured,
+# then runs all Chapa-related unit tests with mocked HTTP.
+# It does NOT call the real Chapa API, process payments, or run in Live Mode.
+on:
+  workflow_dispatch:
+
+jobs:
+  chapa-sandbox:
+    name: Chapa Test Mode — config + unit tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+
+    # Non-sensitive values set at job level.
+    # CHAPA_SECRET_KEY is injected only in the step that requires it.
+    env:
+      PAYMENT_PROVIDER: chapa
+      CHAPA_MODE: test
+      CHAPA_API_BASE_URL: https://api.chapa.co/v1
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Guard — fail if CHAPA_MODE is not test
+        run: |
+          if [ "$CHAPA_MODE" != "test" ]; then
+            echo "ERROR: CHAPA_MODE must be 'test'. Got: $CHAPA_MODE. Aborting."
+            exit 1
+          fi
+          echo "CHAPA_MODE=test confirmed."
+
+      - name: Verify CHAPA_SECRET_KEY is present
+        # Confirms the secret is non-empty without printing its value.
+        # No HTTP request is made here.
+        env:
+          CHAPA_SECRET_KEY: ${{ secrets.CHAPA_SECRET_KEY }}
+        run: |
+          if [ -z "$CHAPA_SECRET_KEY" ]; then
+            echo "ERROR: CHAPA_SECRET_KEY secret is not set or is empty."
+            echo "Add it under Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+          echo "CHAPA_SECRET_KEY is present (value not shown)."
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Generate Prisma client
+        run: npx prisma generate
+
+      - name: Run Chapa unit tests (mocked HTTP)
+        # All Chapa HTTP calls are mocked in these tests.
+        # No real Chapa API endpoints are contacted.
+        run: npm test -- --testPathPatterns="chapa|payment-intent|refund" --forceExit
+
+      - name: Build backend
+        run: npm run build
+
+      - name: Report success
+        run: |
+          echo "Chapa sandbox check complete."
+          echo "  PAYMENT_PROVIDER=chapa"
+          echo "  CHAPA_MODE=test"
+          echo "  Secret: present (not shown)"
+          echo "  Unit tests: passed"
+          echo "  Build: success"
