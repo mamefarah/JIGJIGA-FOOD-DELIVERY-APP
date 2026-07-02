@@ -1,13 +1,22 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { ChapaWebhookProcessorService } from '../providers/chapa/chapa-webhook-processor.service';
+import {
+  ChapaWebhookProcessorService,
+  toSafeProcessingError,
+} from '../providers/chapa/chapa-webhook-processor.service';
 import { WebhookRetryWorker } from '../providers/chapa/webhook-retry.worker';
 import { PrismaService } from '../../../prisma.service';
 import { PaymentVerificationWorker } from '../payment-verification.worker';
 
+jest.mock('crypto', () => ({
+  ...jest.requireActual<typeof import('crypto')>('crypto'),
+  randomUUID: () => 'lease-token-1',
+}));
+
+const LEASE = 'lease-token-1';
+
 const makePrisma = () => ({
   webhookEvent: {
     updateMany: jest.fn(),
-    update: jest.fn(),
     findUnique: jest.fn(),
     findMany: jest.fn(),
   },
@@ -39,6 +48,7 @@ describe('ChapaWebhookProcessorService', () => {
     merchantRef: TX_REF,
     retryCount: 1, // after claim increments
     processingStatus: 'PROCESSING',
+    leaseToken: LEASE,
   };
 
   beforeEach(async () => {
@@ -64,7 +74,7 @@ describe('ChapaWebhookProcessorService', () => {
   });
 
   describe('claiming', () => {
-    it('claims with lease and increments retryCount', async () => {
+    it('claims with lease token and enforces nextRetryAt on RETRY_PENDING', async () => {
       prisma.webhookEvent.updateMany.mockResolvedValue({ count: 1 });
       prisma.webhookEvent.findUnique.mockResolvedValue({ ...baseEvent });
       prisma.paymentIntent.findUnique.mockResolvedValue({
@@ -74,7 +84,6 @@ describe('ChapaWebhookProcessorService', () => {
         updatedAt: INTENT_UPDATED_AT,
       });
       worker.verify.mockResolvedValue(undefined);
-      prisma.webhookEvent.update.mockResolvedValue({});
 
       await processor.processEvent(EVENT_ID);
 
@@ -83,18 +92,30 @@ describe('ChapaWebhookProcessorService', () => {
           id: EVENT_ID,
           OR: [
             { processingStatus: 'PENDING' },
-            { processingStatus: 'RETRY_PENDING' },
+            { processingStatus: 'RETRY_PENDING', nextRetryAt: { lte: NOW } },
             { processingStatus: 'PROCESSING', leaseExpiresAt: { lt: NOW } },
           ],
         },
         data: expect.objectContaining({
           processingStatus: 'PROCESSING',
           retryCount: { increment: 1 },
+          leaseToken: LEASE,
           leaseExpiresAt: new Date(
             NOW.getTime() + ChapaWebhookProcessorService.LEASE_MS,
           ),
         }),
       });
+    });
+
+    it('skips a RETRY_PENDING event before nextRetryAt (claim matches nothing)', async () => {
+      // The atomic claim's where clause excludes not-yet-due retries, so the
+      // database returns count 0 — the processor must do nothing further.
+      prisma.webhookEvent.updateMany.mockResolvedValue({ count: 0 });
+
+      await processor.processEvent(EVENT_ID);
+
+      expect(prisma.webhookEvent.findUnique).not.toHaveBeenCalled();
+      expect(worker.verify).not.toHaveBeenCalled();
     });
 
     it('skips when another worker holds the claim (count 0)', async () => {
@@ -105,15 +126,28 @@ describe('ChapaWebhookProcessorService', () => {
       expect(prisma.webhookEvent.findUnique).not.toHaveBeenCalled();
       expect(worker.verify).not.toHaveBeenCalled();
     });
+
+    it('stops when the lease was taken over between claim and read', async () => {
+      prisma.webhookEvent.updateMany.mockResolvedValue({ count: 1 });
+      prisma.webhookEvent.findUnique.mockResolvedValue({
+        ...baseEvent,
+        leaseToken: 'someone-elses-newer-lease',
+      });
+
+      await processor.processEvent(EVENT_ID);
+
+      expect(worker.verify).not.toHaveBeenCalled();
+      // Only the claim write happened — no terminal/retry writes.
+      expect(prisma.webhookEvent.updateMany).toHaveBeenCalledTimes(1);
+    });
   });
 
-  describe('outcomes', () => {
+  describe('outcomes (lease-fenced writes)', () => {
     beforeEach(() => {
       prisma.webhookEvent.updateMany.mockResolvedValue({ count: 1 });
-      prisma.webhookEvent.update.mockResolvedValue({});
     });
 
-    it('marks PROCESSED after successful verification', async () => {
+    it('marks PROCESSED after successful verification, fenced by lease token', async () => {
       prisma.webhookEvent.findUnique.mockResolvedValue({ ...baseEvent });
       prisma.paymentIntent.findUnique.mockResolvedValue({
         id: INTENT_ID,
@@ -131,11 +165,35 @@ describe('ChapaWebhookProcessorService', () => {
         ORDER_ID,
         INTENT_UPDATED_AT,
       );
-      expect(prisma.webhookEvent.update).toHaveBeenCalledWith(
+      expect(prisma.webhookEvent.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
+          where: { id: EVENT_ID, leaseToken: LEASE },
           data: expect.objectContaining({ processingStatus: 'PROCESSED' }),
         }),
       );
+    });
+
+    it('a stale worker cannot overwrite after lease takeover (fenced write count 0)', async () => {
+      prisma.webhookEvent.findUnique.mockResolvedValue({ ...baseEvent });
+      prisma.paymentIntent.findUnique.mockResolvedValue({
+        id: INTENT_ID,
+        orderId: ORDER_ID,
+        status: 'AWAITING_VERIFICATION',
+        updatedAt: INTENT_UPDATED_AT,
+      });
+      worker.verify.mockResolvedValue(undefined);
+      // Claim succeeds, but by the time the terminal write happens the lease
+      // has been taken over — the fenced updateMany matches nothing.
+      prisma.webhookEvent.updateMany
+        .mockResolvedValueOnce({ count: 1 }) // claim
+        .mockResolvedValueOnce({ count: 0 }); // fenced terminal write
+
+      await expect(processor.processEvent(EVENT_ID)).resolves.toBeUndefined();
+
+      // The fenced write was attempted with the (stale) token and rejected;
+      // no unfenced write ever occurs.
+      const calls = prisma.webhookEvent.updateMany.mock.calls;
+      expect(calls[1][0].where).toEqual({ id: EVENT_ID, leaseToken: LEASE });
     });
 
     it('schedules RETRY_PENDING with backoff for unknown tx_ref', async () => {
@@ -144,8 +202,9 @@ describe('ChapaWebhookProcessorService', () => {
 
       await processor.processEvent(EVENT_ID);
 
-      expect(prisma.webhookEvent.update).toHaveBeenCalledWith(
+      expect(prisma.webhookEvent.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
+          where: { id: EVENT_ID, leaseToken: LEASE },
           data: expect.objectContaining({
             processingStatus: 'RETRY_PENDING',
             nextRetryAt: new Date(
@@ -166,8 +225,9 @@ describe('ChapaWebhookProcessorService', () => {
 
       await processor.processEvent(EVENT_ID);
 
-      expect(prisma.webhookEvent.update).toHaveBeenCalledWith(
+      expect(prisma.webhookEvent.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
+          where: { id: EVENT_ID, leaseToken: LEASE },
           data: expect.objectContaining({
             processingStatus: 'FAILED',
             processingError: expect.stringContaining('gave up after'),
@@ -188,7 +248,7 @@ describe('ChapaWebhookProcessorService', () => {
       await processor.processEvent(EVENT_ID);
 
       expect(worker.verify).not.toHaveBeenCalled();
-      expect(prisma.webhookEvent.update).toHaveBeenCalledWith(
+      expect(prisma.webhookEvent.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({ processingStatus: 'SKIPPED' }),
         }),
@@ -203,7 +263,7 @@ describe('ChapaWebhookProcessorService', () => {
 
       await processor.processEvent(EVENT_ID);
 
-      expect(prisma.webhookEvent.update).toHaveBeenCalledWith(
+      expect(prisma.webhookEvent.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
             processingStatus: 'FAILED',
@@ -213,7 +273,7 @@ describe('ChapaWebhookProcessorService', () => {
       );
     });
 
-    it('schedules retry when verification throws', async () => {
+    it('persists a safe internal code — not raw exception text — on unexpected errors', async () => {
       prisma.webhookEvent.findUnique.mockResolvedValue({ ...baseEvent });
       prisma.paymentIntent.findUnique.mockResolvedValue({
         id: INTENT_ID,
@@ -221,15 +281,38 @@ describe('ChapaWebhookProcessorService', () => {
         status: 'AWAITING_VERIFICATION',
         updatedAt: INTENT_UPDATED_AT,
       });
-      worker.verify.mockRejectedValue(new Error('provider timeout'));
+      worker.verify.mockRejectedValue(
+        new Error('connect ECONNREFUSED 127.0.0.1:5432 (internal details)'),
+      );
 
       await processor.processEvent(EVENT_ID);
 
-      expect(prisma.webhookEvent.update).toHaveBeenCalledWith(
+      expect(prisma.webhookEvent.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
             processingStatus: 'RETRY_PENDING',
-            processingError: expect.stringContaining('provider timeout'),
+            processingError: 'INTERNAL_PROCESSING_ERROR',
+          }),
+        }),
+      );
+    });
+
+    it('passes through our own safe CHAPA_ error codes', async () => {
+      prisma.webhookEvent.findUnique.mockResolvedValue({ ...baseEvent });
+      prisma.paymentIntent.findUnique.mockResolvedValue({
+        id: INTENT_ID,
+        orderId: ORDER_ID,
+        status: 'AWAITING_VERIFICATION',
+        updatedAt: INTENT_UPDATED_AT,
+      });
+      worker.verify.mockRejectedValue(new Error('CHAPA_HTTP_503'));
+
+      await processor.processEvent(EVENT_ID);
+
+      expect(prisma.webhookEvent.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            processingError: 'CHAPA_HTTP_503',
           }),
         }),
       );
@@ -246,7 +329,7 @@ describe('ChapaWebhookProcessorService', () => {
       await processor.processEvent(EVENT_ID);
 
       const backoffs = ChapaWebhookProcessorService.BACKOFF_MS;
-      expect(prisma.webhookEvent.update).toHaveBeenCalledWith(
+      expect(prisma.webhookEvent.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
             nextRetryAt: new Date(
@@ -317,5 +400,30 @@ describe('ChapaWebhookProcessorService', () => {
 
       expect(spy).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('toSafeProcessingError', () => {
+  it('keeps internal ALL_CAPS codes', () => {
+    expect(toSafeProcessingError(new Error('CHAPA_TIMEOUT'))).toBe(
+      'CHAPA_TIMEOUT',
+    );
+    expect(toSafeProcessingError(new Error('CHAPA_HTTP_502'))).toBe(
+      'CHAPA_HTTP_502',
+    );
+  });
+
+  it('replaces arbitrary exception text with INTERNAL_PROCESSING_ERROR', () => {
+    expect(
+      toSafeProcessingError(
+        new Error(
+          'PrismaClientKnownRequestError: connection refused at db:5432',
+        ),
+      ),
+    ).toBe('INTERNAL_PROCESSING_ERROR');
+    expect(toSafeProcessingError('raw string')).toBe(
+      'INTERNAL_PROCESSING_ERROR',
+    );
+    expect(toSafeProcessingError(undefined)).toBe('INTERNAL_PROCESSING_ERROR');
   });
 });

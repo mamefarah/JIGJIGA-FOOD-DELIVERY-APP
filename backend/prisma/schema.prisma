@@ -318,6 +318,8 @@ model WebhookEvent {
   processingStatus    String    @default("PENDING")
   processedAt         DateTime?
   processingError     String?
+  logicalEventKey     String?
+  leaseToken          String?
   retryCount          Int       @default(0)
   nextRetryAt         DateTime?
   processingStartedAt DateTime?
@@ -326,6 +328,7 @@ model WebhookEvent {
   createdAt           DateTime  @default(now())
 
   @@unique([provider, payloadHash], name: "provider_payloadHash")
+  @@unique([provider, logicalEventKey], name: "provider_logicalEventKey")
   @@index([merchantRef])
   @@index([processingStatus, nextRetryAt])
 }

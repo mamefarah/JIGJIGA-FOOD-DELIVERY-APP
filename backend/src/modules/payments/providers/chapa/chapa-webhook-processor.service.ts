@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { randomUUID } from 'crypto';
 import { PrismaService } from '../../../../prisma.service';
 import { PaymentVerificationWorker } from '../../payment-verification.worker';
 
@@ -10,11 +11,18 @@ import { PaymentVerificationWorker } from '../../payment-verification.worker';
  * the scheduled WebhookRetryWorker. Processing is crash-safe:
  *
  * - Claiming an event is an atomic conditional update that moves it to
- *   PROCESSING with a lease. A second worker (or a restarted process) can
- *   only reclaim it after the lease expires.
+ *   PROCESSING with a lease and a unique lease token. A second worker (or a
+ *   restarted process) can only reclaim it after the lease expires.
+ * - Every terminal, retry, and failure write is fenced by the lease token:
+ *   a stale worker whose lease was taken over cannot overwrite the newer
+ *   worker's result.
+ * - RETRY_PENDING events are only claimable once nextRetryAt has passed —
+ *   enforced here, not just in the sweep query.
  * - Transient failures (unknown tx_ref, provider errors) move the event to
  *   RETRY_PENDING with bounded exponential backoff; only after MAX_ATTEMPTS
  *   is it marked FAILED with an actionable reason.
+ * - Persisted processingError values are internal codes or internally
+ *   generated reasons — never raw provider/database exception text.
  * - Terminal outcomes: PROCESSED, SKIPPED (intent already settled), FAILED.
  */
 @Injectable()
@@ -39,15 +47,16 @@ export class ChapaWebhookProcessorService {
    */
   async processEvent(eventId: string): Promise<void> {
     const now = new Date();
+    const leaseToken = randomUUID();
 
-    // Atomic claim: PENDING, RETRY_PENDING (due), or PROCESSING with an
-    // expired lease (stale claim from a crashed worker).
+    // Atomic claim: PENDING, RETRY_PENDING that is actually due, or
+    // PROCESSING with an expired lease (stale claim from a crashed worker).
     const claimed = await this.prisma.webhookEvent.updateMany({
       where: {
         id: eventId,
         OR: [
           { processingStatus: 'PENDING' },
-          { processingStatus: 'RETRY_PENDING' },
+          { processingStatus: 'RETRY_PENDING', nextRetryAt: { lte: now } },
           { processingStatus: 'PROCESSING', leaseExpiresAt: { lt: now } },
         ],
       },
@@ -59,22 +68,31 @@ export class ChapaWebhookProcessorService {
         ),
         lastAttemptAt: now,
         retryCount: { increment: 1 },
+        leaseToken,
       },
     });
-    if (claimed.count === 0) return; // claimed by another worker or terminal
+    if (claimed.count === 0) return; // not claimable (busy, not due, terminal)
 
     const event = await this.prisma.webhookEvent.findUnique({
       where: { id: eventId },
     });
-    if (!event) return;
+    // If another worker took the lease over between our claim and this read,
+    // its token — not ours — is current; stop rather than race it.
+    if (!event || event.leaseToken !== leaseToken) return;
 
     try {
-      await this.handle(eventId, event.merchantRef, event.retryCount);
+      await this.handle(
+        eventId,
+        event.merchantRef,
+        event.retryCount,
+        leaseToken,
+      );
     } catch (err) {
       await this.scheduleRetryOrFail(
         eventId,
         event.retryCount,
-        `Processing error: ${(err as Error).message}`,
+        toSafeProcessingError(err),
+        leaseToken,
       );
     }
   }
@@ -83,10 +101,16 @@ export class ChapaWebhookProcessorService {
     eventId: string,
     txRef: string | null,
     attempt: number,
+    leaseToken: string,
   ): Promise<void> {
     if (!txRef) {
       // A payload with no tx_ref can never be matched — permanent failure.
-      await this.markTerminal(eventId, 'FAILED', 'Missing tx_ref in payload');
+      await this.markTerminal(
+        eventId,
+        'FAILED',
+        leaseToken,
+        'Missing tx_ref in payload',
+      );
       return;
     }
 
@@ -101,6 +125,7 @@ export class ChapaWebhookProcessorService {
         eventId,
         attempt,
         `Unknown txRef: ${txRef} — intent not found yet`,
+        leaseToken,
       );
       return;
     }
@@ -109,6 +134,7 @@ export class ChapaWebhookProcessorService {
       await this.markTerminal(
         eventId,
         'SKIPPED',
+        leaseToken,
         `Intent already ${intent.status}`,
       );
       return;
@@ -120,18 +146,20 @@ export class ChapaWebhookProcessorService {
       intent.orderId,
       intent.updatedAt,
     );
-    await this.markTerminal(eventId, 'PROCESSED');
+    await this.markTerminal(eventId, 'PROCESSED', leaseToken);
   }
 
   private async scheduleRetryOrFail(
     eventId: string,
     attempt: number,
     reason: string,
+    leaseToken: string,
   ): Promise<void> {
     if (attempt >= ChapaWebhookProcessorService.MAX_ATTEMPTS) {
       await this.markTerminal(
         eventId,
         'FAILED',
+        leaseToken,
         `${reason} (gave up after ${attempt} attempts)`,
       );
       this.logger.error(
@@ -145,14 +173,20 @@ export class ChapaWebhookProcessorService {
       backoffs[Math.min(attempt - 1, backoffs.length - 1)] ??
       backoffs[backoffs.length - 1];
 
-    await this.prisma.webhookEvent.update({
-      where: { id: eventId },
+    const updated = await this.prisma.webhookEvent.updateMany({
+      where: { id: eventId, leaseToken },
       data: {
         processingStatus: 'RETRY_PENDING',
         nextRetryAt: new Date(Date.now() + delay),
         processingError: reason,
       },
     });
+    if (updated.count === 0) {
+      this.logger.warn(
+        `Stale lease: retry scheduling for event ${eventId} skipped — lease taken over.`,
+      );
+      return;
+    }
     this.logger.warn(
       `Webhook event ${eventId} scheduled for retry #${attempt + 1} in ${delay / 1000}s: ${reason}`,
     );
@@ -161,10 +195,11 @@ export class ChapaWebhookProcessorService {
   private async markTerminal(
     eventId: string,
     status: 'PROCESSED' | 'SKIPPED' | 'FAILED',
+    leaseToken: string,
     error?: string,
   ): Promise<void> {
-    await this.prisma.webhookEvent.update({
-      where: { id: eventId },
+    const updated = await this.prisma.webhookEvent.updateMany({
+      where: { id: eventId, leaseToken },
       data: {
         processingStatus: status,
         processedAt: new Date(),
@@ -172,5 +207,21 @@ export class ChapaWebhookProcessorService {
         nextRetryAt: null,
       },
     });
+    if (updated.count === 0) {
+      this.logger.warn(
+        `Stale lease: terminal write ${status} for event ${eventId} skipped — lease taken over.`,
+      );
+    }
   }
+}
+
+/**
+ * Persisted processing errors must be internal codes or internally generated
+ * reasons — never raw provider/database exception text.
+ */
+export function toSafeProcessingError(err: unknown): string {
+  if (err instanceof Error && /^[A-Z][A-Z0-9_]*$/.test(err.message)) {
+    return err.message; // our own safe internal codes (e.g. CHAPA_HTTP_500)
+  }
+  return 'INTERNAL_PROCESSING_ERROR';
 }
