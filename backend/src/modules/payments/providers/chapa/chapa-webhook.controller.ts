@@ -8,10 +8,12 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import type { Request } from 'express';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../prisma.service';
 import { ChapaSignatureService } from './chapa-signature.service';
 import { ChapaWebhookPayload } from './chapa.types';
-import { PaymentVerificationWorker } from '../../payment-verification.worker';
+import { ChapaWebhookProcessorService } from './chapa-webhook-processor.service';
+import { deriveLogicalEventKey } from './chapa-logical-key';
 
 @Controller('payments/chapa')
 export class ChapaWebhookController {
@@ -22,7 +24,7 @@ export class ChapaWebhookController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly sig: ChapaSignatureService,
-    private readonly worker: PaymentVerificationWorker,
+    private readonly processor: ChapaWebhookProcessorService,
   ) {}
 
   /**
@@ -34,6 +36,12 @@ export class ChapaWebhookController {
    * - Deduplicates by SHA-256 hash of raw body.
    * - Never trusts the webhook body alone — always re-verifies with Chapa.
    * - Never logs the raw Authorization / signature header value.
+   *
+   * Durability:
+   * - The event is persisted as PENDING *before* the 200 response, so a
+   *   crash after acknowledgement cannot lose it.
+   * - setImmediate is only a fast path; the scheduled WebhookRetryWorker
+   *   picks up anything the fast path did not finish.
    */
   @Post('webhook')
   async handleWebhook(
@@ -66,97 +74,50 @@ export class ChapaWebhookController {
 
     const txRef = payload.tx_ref;
     const payloadHash = this.sig.payloadHash(rawBody);
+    const logicalEventKey = deriveLogicalEventKey(payload);
 
-    // Deduplicate — same payload delivered twice is a no-op
-    const existing = await this.prisma.webhookEvent.findUnique({
-      where: { provider_payloadHash: { provider: 'chapa', payloadHash } },
-    });
-    if (existing) {
-      this.logger.log(
-        `Duplicate Chapa webhook for txRef=${txRef ?? 'unknown'} — skipping.`,
-      );
-      return { received: true };
+    // Persist BEFORE acknowledging so a crash cannot lose the event.
+    // Deduplication is atomic: the unique constraints on
+    // (provider, payloadHash) and (provider, logicalEventKey) make a
+    // concurrent duplicate insert fail with P2002 — which we treat as a
+    // successful duplicate delivery, never a 500.
+    let event: { id: string };
+    try {
+      event = await this.prisma.webhookEvent.create({
+        data: {
+          provider: 'chapa',
+          eventType: payload.event ?? 'payment',
+          merchantRef: txRef,
+          providerRef: payload.reference,
+          payloadHash,
+          logicalEventKey,
+          signatureValid: true,
+          processingStatus: 'PENDING',
+        },
+        select: { id: true },
+      });
+    } catch (err) {
+      if (
+        err instanceof Prisma.PrismaClientKnownRequestError &&
+        err.code === 'P2002'
+      ) {
+        this.logger.log(
+          `Duplicate Chapa webhook for txRef=${txRef ?? 'unknown'} — acknowledged without reprocessing.`,
+        );
+        return { received: true };
+      }
+      throw err;
     }
 
-    await this.prisma.webhookEvent.create({
-      data: {
-        provider: 'chapa',
-        eventType: payload.event ?? 'payment',
-        merchantRef: txRef,
-        providerRef: payload.reference,
-        payloadHash,
-        signatureValid: true,
-        processingStatus: 'PROCESSING',
-      },
-    });
-
-    // Respond quickly — do verification work asynchronously
+    // Fast path only — the WebhookRetryWorker sweep guarantees delivery.
     setImmediate(() => {
-      void this.processWebhook(txRef, payloadHash);
+      void this.processor.processEvent(event.id).catch((err: Error) => {
+        this.logger.error(
+          `Fast-path webhook processing error for event ${event.id}: ${err.message}`,
+        );
+      });
     });
 
     return { received: true };
-  }
-
-  private async processWebhook(
-    txRef: string | undefined,
-    payloadHash: string,
-  ): Promise<void> {
-    if (!txRef) {
-      await this.markWebhookStatus(payloadHash, 'FAILED', 'Missing tx_ref');
-      return;
-    }
-
-    const intent = await this.prisma.paymentIntent.findUnique({
-      where: { merchantReference: txRef },
-    });
-
-    if (!intent) {
-      await this.markWebhookStatus(
-        payloadHash,
-        'FAILED',
-        `Unknown txRef: ${txRef}`,
-      );
-      this.logger.warn(`Chapa webhook: no intent found for txRef=${txRef}`);
-      return;
-    }
-
-    if (intent.status !== 'AWAITING_VERIFICATION') {
-      await this.markWebhookStatus(
-        payloadHash,
-        'SKIPPED',
-        `Intent already ${intent.status}`,
-      );
-      return;
-    }
-
-    try {
-      await this.worker.verify(intent.id, txRef, intent.orderId);
-      await this.markWebhookStatus(payloadHash, 'PROCESSED');
-    } catch (err) {
-      await this.markWebhookStatus(
-        payloadHash,
-        'FAILED',
-        (err as Error).message,
-      );
-      this.logger.error(
-        `Chapa webhook verification error for txRef=${txRef}: ${(err as Error).message}`,
-      );
-    }
-  }
-
-  private async markWebhookStatus(
-    payloadHash: string,
-    status: string,
-    error?: string,
-  ): Promise<void> {
-    await this.prisma.webhookEvent.update({
-      where: { provider_payloadHash: { provider: 'chapa', payloadHash } },
-      data: {
-        processingStatus: status,
-        processedAt: new Date(),
-        processingError: error,
-      },
-    });
   }
 }

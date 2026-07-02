@@ -9,6 +9,7 @@ import {
   TransactionStatusResult,
 } from '../payment-provider.port';
 import type { ChapaConfig } from './chapa.config';
+import { sanitizeChapaResponse, toSafeChapaErrorCode } from './chapa-sanitizer';
 import {
   ChapaInitializeRequest,
   ChapaInitializeResponse,
@@ -58,9 +59,11 @@ export class ChapaAdapter extends PaymentProviderPort {
     );
 
     if (res.status !== 'success' || !res.data?.checkout_url) {
-      throw new Error(
-        `Chapa initializePayment failed: ${res.message ?? 'no checkout_url returned'}`,
+      // Log only the sanitized provider message; throw a safe internal code.
+      this.logger.warn(
+        `Chapa initialize non-success for tx_ref=${input.merchantReference}: ${String(res.message ?? 'no checkout_url').slice(0, 200)}`,
       );
+      throw new Error('CHAPA_INIT_FAILED');
     }
 
     this.logger.log(
@@ -91,7 +94,7 @@ export class ChapaAdapter extends PaymentProviderPort {
       status,
       amount: data?.amount,
       currency: data?.currency,
-      rawResponse: res as unknown as Record<string, unknown>,
+      rawResponse: sanitizeChapaResponse(res),
     };
   }
 
@@ -112,26 +115,27 @@ export class ChapaAdapter extends PaymentProviderPort {
           success: true,
           refundRef: res.data?.refund_ref ?? res.data?.tx_ref,
           status: 'REFUND_PENDING',
-          rawResponse: res as unknown as Record<string, unknown>,
+          rawResponse: sanitizeChapaResponse(res),
         };
       }
 
       this.logger.warn(
-        `Chapa refund non-success for tx_ref=${input.merchantReference}: ${res.message}`,
+        `Chapa refund non-success for tx_ref=${input.merchantReference}: ${String(res.message ?? '').slice(0, 200)}`,
       );
       return {
         success: false,
         status: 'REFUND_FAILED',
-        rawResponse: res as unknown as Record<string, unknown>,
+        rawResponse: sanitizeChapaResponse(res),
       };
     } catch (err) {
+      const code = toSafeChapaErrorCode(err);
       this.logger.error(
-        `Chapa refund request failed for tx_ref=${input.merchantReference}: ${(err as Error).message}`,
+        `Chapa refund request failed for tx_ref=${input.merchantReference}: ${code}`,
       );
       return {
         success: false,
         status: 'REFUND_FAILED',
-        rawResponse: { error: (err as Error).message },
+        rawResponse: { errorCode: code, sanitized: true },
       };
     }
   }
@@ -161,11 +165,14 @@ export class ChapaAdapter extends PaymentProviderPort {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(10_000),
     });
 
     if (!res.ok) {
-      const text = await res.text();
-      throw new Error(`Chapa HTTP ${res.status}: ${text.slice(0, 200)}`);
+      // Discard the response body — provider error text must not reach
+      // logs, the database, or clients. The status code is enough.
+      this.logger.warn(`Chapa POST ${path} returned HTTP ${res.status}`);
+      throw new Error(`CHAPA_HTTP_${res.status}`);
     }
 
     return res.json() as Promise<T>;
@@ -178,11 +185,12 @@ export class ChapaAdapter extends PaymentProviderPort {
       headers: {
         Authorization: `Bearer ${this.config.secretKey}`,
       },
+      signal: AbortSignal.timeout(10_000),
     });
 
     if (!res.ok) {
-      const text = await res.text();
-      throw new Error(`Chapa HTTP ${res.status}: ${text.slice(0, 200)}`);
+      this.logger.warn(`Chapa GET ${path} returned HTTP ${res.status}`);
+      throw new Error(`CHAPA_HTTP_${res.status}`);
     }
 
     return res.json() as Promise<T>;

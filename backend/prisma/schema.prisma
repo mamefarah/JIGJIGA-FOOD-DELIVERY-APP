@@ -119,16 +119,16 @@ model CustomerProfile {
 }
 
 model RiderProfile {
-  id                  String   @id @default(uuid())
-  userId              String   @unique
-  isApproved          Boolean  @default(false)
-  isSuspended         Boolean  @default(false)
-  fcmToken            String?
-  currentLat          Decimal? @db.Decimal(10, 8)
-  currentLng          Decimal? @db.Decimal(11, 8)
-  lastLocationAt      DateTime?
-  createdAt           DateTime @default(now())
-  updatedAt           DateTime @updatedAt
+  id             String    @id @default(uuid())
+  userId         String    @unique
+  isApproved     Boolean   @default(false)
+  isSuspended    Boolean   @default(false)
+  fcmToken       String?
+  currentLat     Decimal?  @db.Decimal(10, 8)
+  currentLng     Decimal?  @db.Decimal(11, 8)
+  lastLocationAt DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 
   user      User            @relation(fields: [userId], references: [id])
   locations RiderLocation[]
@@ -138,21 +138,21 @@ model RiderProfile {
 // ─── Restaurants ──────────────────────────────────────────────────────────────
 
 model Restaurant {
-  id               String   @id @default(uuid())
-  name             String
-  phone            String
-  whatsappPhone    String?
-  address          String
-  lat              Decimal  @db.Decimal(10, 8)
-  lng              Decimal  @db.Decimal(11, 8)
-  isOpen           Boolean  @default(true)
-  isActive         Boolean  @default(true)
-  commissionRate   Decimal  @default(0.08) @db.Decimal(4, 4)
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+  id             String   @id @default(uuid())
+  name           String
+  phone          String
+  whatsappPhone  String?
+  address        String
+  lat            Decimal  @db.Decimal(10, 8)
+  lng            Decimal  @db.Decimal(11, 8)
+  isOpen         Boolean  @default(true)
+  isActive       Boolean  @default(true)
+  commissionRate Decimal  @default(0.08) @db.Decimal(4, 4)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
-  categories RestaurantCategory[]
-  orders     FoodOrder[]
+  categories    RestaurantCategory[]
+  orders        FoodOrder[]
   notifications RestaurantNotification[]
 }
 
@@ -187,31 +187,31 @@ model MenuItem {
 // ─── Orders ───────────────────────────────────────────────────────────────────
 
 model FoodOrder {
-  id               String      @id @default(uuid())
-  orderNumber      String      @unique
-  customerId       String
-  restaurantId     String
-  riderId          String?
-  status           OrderStatus @default(CART)
-  deliveryAddress  String
-  deliveryLat      Decimal?    @db.Decimal(10, 8)
-  deliveryLng      Decimal?    @db.Decimal(11, 8)
-  subtotal         Decimal     @db.Decimal(10, 2)
-  deliveryFee      Decimal     @db.Decimal(10, 2)
-  totalAmount      Decimal     @db.Decimal(10, 2)
-  notes            String?
-  createdAt        DateTime    @default(now())
-  updatedAt        DateTime    @updatedAt
+  id              String      @id @default(uuid())
+  orderNumber     String      @unique
+  customerId      String
+  restaurantId    String
+  riderId         String?
+  status          OrderStatus @default(CART)
+  deliveryAddress String
+  deliveryLat     Decimal?    @db.Decimal(10, 8)
+  deliveryLng     Decimal?    @db.Decimal(11, 8)
+  subtotal        Decimal     @db.Decimal(10, 2)
+  deliveryFee     Decimal     @db.Decimal(10, 2)
+  totalAmount     Decimal     @db.Decimal(10, 2)
+  notes           String?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
 
-  customer               CustomerProfile          @relation(fields: [customerId], references: [id])
-  restaurant             Restaurant               @relation(fields: [restaurantId], references: [id])
-  rider                  RiderProfile?            @relation(fields: [riderId], references: [id])
-  items                  FoodOrderItem[]
-  paymentIntents         PaymentIntent[]
+  customer                CustomerProfile          @relation(fields: [customerId], references: [id])
+  restaurant              Restaurant               @relation(fields: [restaurantId], references: [id])
+  rider                   RiderProfile?            @relation(fields: [riderId], references: [id])
+  items                   FoodOrderItem[]
+  paymentIntents          PaymentIntent[]
   restaurantNotifications RestaurantNotification[]
-  riderLocations         RiderLocation[]
-  unitEconomics          UnitEconomics?
-  auditLogs              AuditLog[]               @relation("OrderAuditLogs")
+  riderLocations          RiderLocation[]
+  unitEconomics           UnitEconomics?
+  auditLogs               AuditLog[]               @relation("OrderAuditLogs")
 
   @@index([customerId, status])
   @@index([riderId, status])
@@ -290,7 +290,7 @@ model Refund {
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
 
-  paymentIntent PaymentIntent  @relation(fields: [paymentIntentId], references: [id])
+  paymentIntent PaymentIntent   @relation(fields: [paymentIntentId], references: [id])
   attempts      RefundAttempt[]
 }
 
@@ -308,20 +308,29 @@ model RefundAttempt {
 // ─── Webhook Events ───────────────────────────────────────────────────────────
 
 model WebhookEvent {
-  id              String    @id @default(uuid())
-  provider        String
-  eventType       String?
-  merchantRef     String?
-  providerRef     String?
-  payloadHash     String
-  signatureValid  Boolean   @default(false)
-  processingStatus String   @default("PENDING")
-  processedAt     DateTime?
-  processingError String?
-  createdAt       DateTime  @default(now())
+  id                  String    @id @default(uuid())
+  provider            String
+  eventType           String?
+  merchantRef         String?
+  providerRef         String?
+  payloadHash         String
+  signatureValid      Boolean   @default(false)
+  processingStatus    String    @default("PENDING")
+  processedAt         DateTime?
+  processingError     String?
+  logicalEventKey     String?
+  leaseToken          String?
+  retryCount          Int       @default(0)
+  nextRetryAt         DateTime?
+  processingStartedAt DateTime?
+  leaseExpiresAt      DateTime?
+  lastAttemptAt       DateTime?
+  createdAt           DateTime  @default(now())
 
   @@unique([provider, payloadHash], name: "provider_payloadHash")
+  @@unique([provider, logicalEventKey], name: "provider_logicalEventKey")
   @@index([merchantRef])
+  @@index([processingStatus, nextRetryAt])
 }
 
 // ─── Restaurant Notifications ─────────────────────────────────────────────────
@@ -347,12 +356,12 @@ model RestaurantNotification {
 // ─── GPS ──────────────────────────────────────────────────────────────────────
 
 model RiderLocation {
-  id        String   @id @default(uuid())
-  riderId   String
-  orderId   String?
-  lat       Decimal  @db.Decimal(10, 8)
-  lng       Decimal  @db.Decimal(11, 8)
-  accuracy  Decimal? @db.Decimal(8, 2)
+  id         String   @id @default(uuid())
+  riderId    String
+  orderId    String?
+  lat        Decimal  @db.Decimal(10, 8)
+  lng        Decimal  @db.Decimal(11, 8)
+  accuracy   Decimal? @db.Decimal(8, 2)
   recordedAt DateTime @default(now())
 
   rider RiderProfile @relation(fields: [riderId], references: [id])
@@ -376,15 +385,15 @@ model FeatureFlag {
 // ─── Kill Switch ──────────────────────────────────────────────────────────────
 
 model KillSwitchHistory {
-  id                   String            @id @default(uuid())
-  feature              KillSwitchFeature
-  adminId              String
-  reason               String
-  previousState        Boolean
-  newState             Boolean
+  id                    String            @id @default(uuid())
+  feature               KillSwitchFeature
+  adminId               String
+  reason                String
+  previousState         Boolean
+  newState              Boolean
   customerFacingMessage String?
-  startedAt            DateTime          @default(now())
-  endedAt              DateTime?
+  startedAt             DateTime          @default(now())
+  endedAt               DateTime?
 }
 
 // ─── Unit Economics ───────────────────────────────────────────────────────────
@@ -410,19 +419,19 @@ model UnitEconomics {
 // ─── Audit Log ────────────────────────────────────────────────────────────────
 
 model AuditLog {
-  id          String      @id @default(uuid())
-  action      AuditAction
-  actorId     String?
-  orderId     String?
-  resourceId  String?
+  id           String      @id @default(uuid())
+  action       AuditAction
+  actorId      String?
+  orderId      String?
+  resourceId   String?
   resourceType String?
-  before      Json?
-  after       Json?
-  metadata    Json?
-  createdAt   DateTime    @default(now())
+  before       Json?
+  after        Json?
+  metadata     Json?
+  createdAt    DateTime    @default(now())
 
-  order FoodOrder? @relation("OrderAuditLogs", fields: [orderId], references: [id])
-  adminActor User? @relation("AdminActor", fields: [actorId], references: [id])
+  order      FoodOrder? @relation("OrderAuditLogs", fields: [orderId], references: [id])
+  adminActor User?      @relation("AdminActor", fields: [actorId], references: [id])
 
   @@index([orderId])
   @@index([actorId, createdAt])

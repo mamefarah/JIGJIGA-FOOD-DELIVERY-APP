@@ -46,7 +46,12 @@ export class PaymentVerificationWorker {
     for (const intent of pending) {
       const ageMs = Date.now() - intent.createdAt.getTime();
       if (ageMs > this.TIMEOUT_MS) {
-        await this.expire(intent.id, intent.orderId);
+        await this.expire(
+          intent.id,
+          intent.orderId,
+          intent.merchantReference,
+          intent.updatedAt,
+        );
         continue;
       }
       if (!this.shouldPollNow(intent.id, ageMs)) continue;
@@ -56,6 +61,7 @@ export class PaymentVerificationWorker {
           intent.id,
           intent.merchantReference ?? intent.providerRef!,
           intent.orderId,
+          intent.updatedAt,
         );
       } catch (err) {
         this.logger.error(`Verification error for intent ${intent.id}:`, err);
@@ -73,13 +79,19 @@ export class PaymentVerificationWorker {
     intentId: string,
     merchantReference: string,
     orderId: string,
+    capturedUpdatedAt: Date,
   ): Promise<void> {
-    // Atomic claim: only process if still AWAITING_VERIFICATION
+    // Atomic compare-and-swap claim: only succeeds if updatedAt matches the value
+    // we read, preventing two concurrent workers from both processing the same intent.
     const claimed = await this.prisma.paymentIntent.updateMany({
-      where: { id: intentId, status: 'AWAITING_VERIFICATION' },
+      where: {
+        id: intentId,
+        status: 'AWAITING_VERIFICATION',
+        updatedAt: capturedUpdatedAt,
+      },
       data: { updatedAt: new Date() },
     });
-    if (claimed.count === 0) return; // another worker already processed this
+    if (claimed.count === 0) return; // another worker already claimed this intent
 
     const result = await this.provider.getTransactionStatus(merchantReference);
 
@@ -189,9 +201,37 @@ export class PaymentVerificationWorker {
     });
   }
 
-  private async expire(intentId: string, orderId: string): Promise<void> {
+  private async expire(
+    intentId: string,
+    orderId: string,
+    merchantReference: string | null,
+    capturedUpdatedAt: Date,
+  ): Promise<void> {
+    // Final check before expiring — payment may have succeeded in the last window.
+    if (merchantReference) {
+      try {
+        const finalStatus =
+          await this.provider.getTransactionStatus(merchantReference);
+        if (finalStatus.status === 'PAID') {
+          await this.verify(
+            intentId,
+            merchantReference,
+            orderId,
+            capturedUpdatedAt,
+          );
+          return;
+        }
+      } catch {
+        // Final check failure is non-fatal; proceed with expiry.
+      }
+    }
+
     const result = await this.prisma.paymentIntent.updateMany({
-      where: { id: intentId, status: 'AWAITING_VERIFICATION' },
+      where: {
+        id: intentId,
+        status: 'AWAITING_VERIFICATION',
+        updatedAt: capturedUpdatedAt,
+      },
       data: { status: 'EXPIRED', failedAt: new Date() },
     });
     if (result.count === 0) return;

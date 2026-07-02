@@ -8,6 +8,8 @@ import { MockPaymentAdapter } from './providers/mock-payment.adapter';
 import { ChapaAdapter } from './providers/chapa/chapa.adapter';
 import { ChapaWebhookController } from './providers/chapa/chapa-webhook.controller';
 import { ChapaSignatureService } from './providers/chapa/chapa-signature.service';
+import { ChapaWebhookProcessorService } from './providers/chapa/chapa-webhook-processor.service';
+import { WebhookRetryWorker } from './providers/chapa/webhook-retry.worker';
 import { loadChapaConfig } from './providers/chapa/chapa.config';
 import { KillSwitchModule } from '../kill-switch/kill-switch.module';
 import { AuditModule } from '../audit/audit.module';
@@ -50,6 +52,8 @@ const paymentProviderFactory = {
   providers: [
     MockPaymentAdapter,
     ChapaSignatureService,
+    ChapaWebhookProcessorService,
+    WebhookRetryWorker,
     paymentProviderFactory,
     PaymentIntentService,
     PaymentVerificationWorker,
