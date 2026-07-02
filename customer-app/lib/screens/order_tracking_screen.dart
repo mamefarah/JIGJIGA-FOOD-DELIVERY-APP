@@ -11,6 +11,12 @@ final orderDetailProvider = FutureProvider.family<OrderDetail, String>((ref, id)
   return OrderDetail.fromJson(res.data as Map<String, dynamic>);
 });
 
+class _RiderLocation {
+  final double lat;
+  final double lng;
+  const _RiderLocation(this.lat, this.lng);
+}
+
 const Map<String, String> _statusLabels = {
   'PENDING_PAYMENT': 'Awaiting payment',
   'AWAITING_VERIFICATION': 'Verifying payment',
@@ -38,19 +44,51 @@ class OrderTrackingScreen extends ConsumerStatefulWidget {
 
 class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
   Timer? _pollingTimer;
+  Timer? _locationTimer;
+  _RiderLocation? _riderLocation;
+  GoogleMapController? _mapController;
+
+  static const _jigjiga = LatLng(9.3516, 42.7945);
 
   @override
   void initState() {
     super.initState();
-    // Poll every 10 seconds for status updates (supplemented by FCM push)
+    // Poll order status every 10 seconds (supplemented by FCM push)
     _pollingTimer = Timer.periodic(const Duration(seconds: 10), (_) {
       ref.invalidate(orderDetailProvider(widget.orderId));
     });
+    // Poll rider location every 5 seconds when order is in active delivery
+    _locationTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      _fetchRiderLocation();
+    });
+    _fetchRiderLocation();
+  }
+
+  Future<void> _fetchRiderLocation() async {
+    try {
+      final dio = ref.read(apiClientProvider);
+      final res = await dio.get('/gps/orders/${widget.orderId}/rider-location');
+      final data = res.data as Map<String, dynamic>;
+      if (data['available'] == true && data['lat'] != null && data['lng'] != null) {
+        final loc = _RiderLocation(
+          (data['lat'] as num).toDouble(),
+          (data['lng'] as num).toDouble(),
+        );
+        if (mounted) {
+          setState(() => _riderLocation = loc);
+          _mapController?.animateCamera(CameraUpdate.newLatLng(LatLng(loc.lat, loc.lng)));
+        }
+      }
+    } catch (_) {
+      // Location is best-effort; silent on error
+    }
   }
 
   @override
   void dispose() {
     _pollingTimer?.cancel();
+    _locationTimer?.cancel();
+    _mapController?.dispose();
     super.dispose();
   }
 
@@ -108,12 +146,27 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(12),
                     child: GoogleMap(
-                      initialCameraPosition: const CameraPosition(
-                        target: LatLng(9.3516, 42.7945), // Jigjiga city center
-                        zoom: 14,
+                      initialCameraPosition: CameraPosition(
+                        target: _riderLocation != null
+                            ? LatLng(_riderLocation!.lat, _riderLocation!.lng)
+                            : _jigjiga,
+                        zoom: 15,
                       ),
+                      onMapCreated: (c) => _mapController = c,
                       myLocationEnabled: true,
                       zoomControlsEnabled: false,
+                      markers: _riderLocation != null
+                          ? {
+                              Marker(
+                                markerId: const MarkerId('rider'),
+                                position: LatLng(_riderLocation!.lat, _riderLocation!.lng),
+                                infoWindow: const InfoWindow(title: 'Your rider'),
+                                icon: BitmapDescriptor.defaultMarkerWithHue(
+                                  BitmapDescriptor.hueAzure,
+                                ),
+                              ),
+                            }
+                          : const {},
                     ),
                   ),
                 ),
