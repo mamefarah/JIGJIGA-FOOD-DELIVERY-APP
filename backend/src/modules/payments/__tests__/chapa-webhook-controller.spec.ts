@@ -1,7 +1,6 @@
 import { Prisma } from '@prisma/client';
 import type { Request } from 'express';
 import { ChapaWebhookController } from '../providers/chapa/chapa-webhook.controller';
-import { ChapaSignatureService } from '../providers/chapa/chapa-signature.service';
 import { ChapaWebhookProcessorService } from '../providers/chapa/chapa-webhook-processor.service';
 import { PrismaService } from '../../../prisma.service';
 import { deriveLogicalEventKey } from '../providers/chapa/chapa-logical-key';
