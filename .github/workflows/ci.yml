@@ -36,6 +36,49 @@ jobs:
       - name: Build
         run: npm run build
 
+  chapa-config:
+    name: Backend — Chapa Test Mode config check
+    runs-on: ubuntu-latest
+    needs: backend
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      PAYMENT_PROVIDER: chapa
+      CHAPA_MODE: test
+      CHAPA_API_BASE_URL: https://api.chapa.co/v1
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Generate Prisma client
+        run: npx prisma generate
+
+      - name: Build
+        run: npm run build
+
+      - name: Validate Chapa Test Mode config loads without error
+        # Calls loadChapaConfig() using the compiled output.
+        # This confirms the secret is present and correctly prefixed (CHASECK_TEST_).
+        # No HTTP request is made to Chapa — this is purely config validation.
+        env:
+          CHAPA_SECRET_KEY: ${{ secrets.CHAPA_SECRET_KEY }}
+        run: |
+          node -e "
+            const { loadChapaConfig } = require('./dist/modules/payments/providers/chapa/chapa.config');
+            const cfg = loadChapaConfig();
+            if (cfg.mode !== 'test') process.exit(1);
+            if (!cfg.apiBaseUrl.startsWith('https://')) process.exit(1);
+            console.log('Chapa config OK: mode=test apiBaseUrl=' + cfg.apiBaseUrl);
+          "
+
   customer-app:
     name: Customer app — analyze + APK
     runs-on: ubuntu-latest
