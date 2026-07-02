@@ -489,7 +489,7 @@ export class OrdersService {
         appliedCommissionRate: commissionRate,
         riderPay,
         serviceFee,
-        ebirrTransactionCost: ebirrCost,
+        paymentProviderCost: ebirrCost,
         mapApiCost,
         contributionMargin,
       },

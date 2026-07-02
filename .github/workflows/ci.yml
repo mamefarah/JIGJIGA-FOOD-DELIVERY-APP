@@ -61,13 +61,20 @@ jobs:
         working-directory: customer-app
         run: flutter analyze --no-fatal-infos
 
-      - name: Copy stub google-services.json
+      - name: Set up google-services.json
         working-directory: customer-app
-        run: cp android/app/google-services.json.example android/app/google-services.json
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            echo "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+          else
+            cp android/app/google-services.json.example android/app/google-services.json
+          fi
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.FIREBASE_CUSTOMER_GOOGLE_SERVICES_JSON }}
 
       - name: Generate Android project structure
         working-directory: customer-app
-        run: flutter create --no-pub --platforms=android --project-name jigjiga_customer .
+        run: flutter create --no-pub --platforms=android --org com.jigjigafood --project-name jigjiga_customer .
 
       - name: Patch geolocator_android for Flutter 3.22+ Gradle compatibility
         # geolocator_android-4.6.x uses flutter.compileSdkVersion which is not
@@ -87,19 +94,25 @@ jobs:
               print('Done')
           PYEOF
 
-      - name: Ensure Maps API key in AndroidManifest
+      - name: Inject Maps API key into AndroidManifest
         working-directory: customer-app
+        env:
+          GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
         run: |
           python3 - << 'PYEOF'
-          import pathlib
+          import os, pathlib
           p = pathlib.Path('android/app/src/main/AndroidManifest.xml')
           content = p.read_text()
-          if 'com.google.android.geo.API_KEY' not in content:
-              stub = ('        <meta-data\n'
+          real_key = os.environ.get('GOOGLE_MAPS_API_KEY', '').strip()
+          stub = 'DEMO_STUB_MAPS_KEY_NOT_FOR_PRODUCTION'
+          if real_key:
+              content = content.replace(stub, real_key)
+          elif 'com.google.android.geo.API_KEY' not in content:
+              meta = ('        <meta-data\n'
                       '            android:name="com.google.android.geo.API_KEY"\n'
-                      '            android:value="DEMO_STUB_MAPS_KEY_NOT_FOR_PRODUCTION"/>\n')
-              content = content.replace('</application>', stub + '    </application>')
-              p.write_text(content)
+                      f'            android:value="{stub}"/>\n')
+              content = content.replace('</application>', meta + '    </application>')
+          p.write_text(content)
           PYEOF
 
       - name: Build debug APK
@@ -151,13 +164,20 @@ jobs:
         working-directory: rider-app
         run: flutter analyze --no-fatal-infos
 
-      - name: Copy stub google-services.json
+      - name: Set up google-services.json
         working-directory: rider-app
-        run: cp android/app/google-services.json.example android/app/google-services.json
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            echo "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+          else
+            cp android/app/google-services.json.example android/app/google-services.json
+          fi
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.FIREBASE_RIDER_GOOGLE_SERVICES_JSON }}
 
       - name: Generate Android project structure
         working-directory: rider-app
-        run: flutter create --no-pub --platforms=android --project-name jigjiga_rider .
+        run: flutter create --no-pub --platforms=android --org com.jigjigafood --project-name jigjiga_rider .
 
       - name: Patch geolocator_android for Flutter 3.22+ Gradle compatibility
         # geolocator_android-4.6.x uses flutter.compileSdkVersion which is not
@@ -177,19 +197,25 @@ jobs:
               print('Done')
           PYEOF
 
-      - name: Ensure Maps API key in AndroidManifest
+      - name: Inject Maps API key into AndroidManifest
         working-directory: rider-app
+        env:
+          GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
         run: |
           python3 - << 'PYEOF'
-          import pathlib
+          import os, pathlib
           p = pathlib.Path('android/app/src/main/AndroidManifest.xml')
           content = p.read_text()
-          if 'com.google.android.geo.API_KEY' not in content:
-              stub = ('        <meta-data\n'
+          real_key = os.environ.get('GOOGLE_MAPS_API_KEY', '').strip()
+          stub = 'DEMO_STUB_MAPS_KEY_NOT_FOR_PRODUCTION'
+          if real_key:
+              content = content.replace(stub, real_key)
+          elif 'com.google.android.geo.API_KEY' not in content:
+              meta = ('        <meta-data\n'
                       '            android:name="com.google.android.geo.API_KEY"\n'
-                      '            android:value="DEMO_STUB_MAPS_KEY_NOT_FOR_PRODUCTION"/>\n')
-              content = content.replace('</application>', stub + '    </application>')
-              p.write_text(content)
+                      f'            android:value="{stub}"/>\n')
+              content = content.replace('</application>', meta + '    </application>')
+          p.write_text(content)
           PYEOF
 
       - name: Build debug APK

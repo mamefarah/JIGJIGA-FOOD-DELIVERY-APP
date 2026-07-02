@@ -1,22 +1,21 @@
 # Pilot Blockers
 
 These items **must be resolved before any production or closed-beta deployment**.
-This list reflects the state after the Mock APK Sprint (internal demo only).
+This list reflects the state after the Mock APK Sprint + Production Hardening (internal demo only).
 
 ---
 
 ## P0 — Blockers (cannot go live without these)
 
-### 1. eBirr Live Integration
-- **Status:** Not implemented. `MockEbirrAdapter` only.
-- **Blocked by:** eBirr merchant support confirmation of:
-  - Webhook/IPN availability and format
-  - `Authorization-token` header authentication
-  - `/api/v2/merchant/transaction-info` endpoint contract
-  - `/api/v2/merchant/payment/cancel` availability and reversal window
-  - Sandbox credentials and test process
-- **Action:** Contact eBirr merchant support. Do not label as complete until confirmed in writing.
-- **Risk:** All payment flows use mock. Real money cannot be processed.
+### 1. Chapa Live Credentials / eBirr Decision
+- **Status:** Chapa Test Mode adapter implemented (`PAYMENT_PROVIDER=chapa`). Mock adapter retained (`PAYMENT_PROVIDER=mock`). Live Mode blocked at code level.
+- **Blocked by:**
+  - Chapa Test Mode credentials (`CHASECK_TEST_*`) obtained from Chapa dashboard and injected via CI/environment secret
+  - Chapa webhook secret configured and tested end-to-end
+  - Decision on whether to use Chapa as the eBirr gateway or pursue direct eBirr merchant integration
+  - If direct eBirr: merchant support must confirm webhook/IPN, auth header, transaction-status, reversal endpoint, and sandbox access in writing
+- **Action:** Obtain Chapa Test Mode credentials, set `PAYMENT_PROVIDER=chapa` in staging, run end-to-end checkout test. Do not enable `CHAPA_MODE=live` until Chapa pilot approval.
+- **Risk:** All payment flows still use mock until credentials are injected and end-to-end tested.
 
 ### 2. Real Firebase Project
 - **Status:** Stub `google-services.json` — push notifications disabled.
@@ -31,8 +30,7 @@ This list reflects the state after the Mock APK Sprint (internal demo only).
 - **Risk:** Map-based delivery tracking non-functional; riders cannot see delivery map.
 
 ### 4. Android Package Names
-- **Status:** Default `com.example.jigjiga_customer` / `com.example.jigjiga_rider` from flutter create.
-- **Action:** Set official package names in `android/app/build.gradle` (`applicationId`) before Play Store submission. Update google-services.json and Maps key restrictions to match.
+- **Status:** ✅ Done. CI uses `flutter create --org com.jigjigafood` which generates `com.jigjigafood.jigjiga_customer` and `com.jigjigafood.jigjiga_rider`. `google-services.json.example` already matches these names. No build.gradle change needed.
 
 ---
 
@@ -46,9 +44,9 @@ This list reflects the state after the Mock APK Sprint (internal demo only).
 - **Status:** Backend endpoint exists; Flutter app posts location updates. Not end-to-end tested with real device GPS.
 - **Action:** Test on physical device with GPS enabled. Verify customer can see rider location on order tracking screen.
 
-### 7. Refund Execution Against Live eBirr
-- **Status:** MockEbirrAdapter returns mock refund. No real money returned.
-- **Blocked by:** Item 1 (eBirr live integration).
+### 7. Refund Execution Against Live Payment Provider
+- **Status:** `ChapaAdapter.initiateRefund` implemented; calls `POST /refund` in Test Mode. `getRefundStatus` returns `REFUND_UNKNOWN` — Chapa refund-status endpoint not confirmed for Test Mode.
+- **Blocked by:** Item 1 (Chapa credentials + end-to-end test). Verify `POST /refund` behavior in Test Mode and confirm refund-status endpoint before pilot.
 
 ### 8. Admin Contact Phone
 - **Status:** `ADMIN_CONTACT_PHONE=+251XXXXXXXXX` in `.env.example`.
@@ -59,7 +57,7 @@ This list reflects the state after the Mock APK Sprint (internal demo only).
 - **Action:** Deploy backend to a staging server with a real PostgreSQL instance before any external testing.
 
 ### 10. Security Audit
-- **Status:** Role-based and object-level authorization implemented. No penetration test performed.
+- **Status:** Application-level hardening complete (see below). No penetration test performed.
 - **Action:** Review all order, payment, and refund endpoints against OWASP Top 10 before production.
 
 ---
@@ -68,11 +66,34 @@ This list reflects the state after the Mock APK Sprint (internal demo only).
 
 - iOS support (currently Android only)
 - Production Google Play internal testing track
-- Rate limiting on payment initiation endpoint
 - GDPR/data retention policy for Ethiopian regulatory compliance
-- Configurable commission rates per restaurant (currently hardcoded 0.08)
 - Real-time order status push via FCM (currently polling)
 - Restaurant-facing app or portal
+- Rider self-service application/approval flow (currently admin-created accounts only)
+- Email/phone verification on registration
+
+---
+
+## ✅ Completed (Production Hardening — merged 2026-07-01)
+
+These items were open in earlier versions of this file and are now resolved:
+
+| Item | Fix |
+|------|-----|
+| Rate limiting on login, register, payment initiation, and refund endpoints | `@Throttle` applied via `ThrottlerModule`; 10 req/60s on auth, 5 req/60s on payment + refund, 60 req/60s global |
+| Helmet security headers | `helmet()` applied in `main.ts` |
+| Public RIDER self-registration | `RegisterDto` has no role field; `AuthService.register` hardcodes `CUSTOMER` |
+| FCM token DTO validation | `UpdateFcmTokenDto` with `@IsString @MaxLength(512)` |
+| Phone format validation | E.164-compatible `@Matches` regex on `RegisterDto` |
+| Configurable commission rate per restaurant | `triggerUnitEconomics` reads `restaurant.commissionRate`; no longer hardcoded 0.08 |
+| Commission rate snapshotted per order | `UnitEconomics.appliedCommissionRate` column added (migration `20260701000100`) |
+| Floating-point money arithmetic | Integer centimes arithmetic in `createOrder`; no IEEE-754 accumulation |
+| Order creation atomicity | `createOrder` wraps `foodOrder.create` + `audit.log` in `prisma.$transaction()` |
+| Missing DB indexes | `FoodOrder(customerId,status)`, `(riderId,status)`, `(status,createdAt)`; `AuditLog(orderId)`, `(actorId,createdAt)` |
+| Payment idempotency | Duplicate `initiatePayment` returns existing active intent without calling provider |
+| Refund idempotency | Unique `idempotencyKey` per admin+order; zero-amount guard added |
+| 57 unit tests across 8 suites | Ownership, cross-restaurant items, status transitions, idempotency, auth all covered |
+| Chapa Test Mode adapter | `PaymentProviderPort` + `ChapaAdapter` + `MockPaymentAdapter`; HMAC-SHA256 webhook; deduplication; `PAYMENT_PROVIDER` env switch; merchant reference `JFD-{orderId8}-{random12}`; 64 tests pass |
 
 ---
 
@@ -80,8 +101,8 @@ This list reflects the state after the Mock APK Sprint (internal demo only).
 
 | Priority | Count | Key blocker |
 |----------|-------|-------------|
-| P0       | 4     | No live eBirr, no Firebase, no Maps |
-| P1       | 6     | Notifications, GPS test, refund execution |
+| P0       | 3     | No live payment credentials, no Firebase, no Maps |
+| P1       | 6     | Notifications, GPS test, staging, pentest |
 | P2       | 7     | iOS, Play Store, compliance, etc. |
 
 **This build is internal demo only.** Do not distribute APKs publicly or process real orders until P0 blockers are resolved.

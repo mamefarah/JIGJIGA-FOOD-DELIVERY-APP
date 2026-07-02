@@ -3,7 +3,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { RefundService } from '../refund.service';
 import { PrismaService } from '../../../prisma.service';
 import { AuditService } from '../../audit/audit.service';
-import { EbirrProviderPort } from '../../payments/ebirr/ebirr-provider.port';
+import { PaymentProviderPort } from '../../payments/providers/payment-provider.port';
 import { FeatureFlagsService } from '../../feature-flags/feature-flags.service';
 
 const paidOrder = {
@@ -12,7 +12,15 @@ const paidOrder = {
   restaurantId: 'rest-1',
   riderId: null,
   customerId: 'customer-1',
-  paymentIntents: [{ id: 'intent-1', providerRef: 'REF-001', amount: 120 }],
+  paymentIntents: [
+    {
+      id: 'intent-1',
+      providerRef: 'REF-001',
+      merchantReference: 'JFD-ORDER1-AABBCC',
+      amount: 120,
+      status: 'PAID',
+    },
+  ],
 };
 
 const mockPrisma = {
@@ -37,10 +45,11 @@ const mockPrisma = {
     ),
 };
 
-const mockProvider: Partial<EbirrProviderPort> = {
-  cancelTransaction: jest.fn().mockResolvedValue({
+const mockProvider: Partial<PaymentProviderPort> = {
+  initiateRefund: jest.fn().mockResolvedValue({
     success: true,
-    providerRef: 'REFUND-REF-001',
+    refundRef: 'REFUND-REF-001',
+    status: 'REFUNDED',
     rawResponse: {},
   }),
 };
@@ -58,7 +67,15 @@ describe('RefundService', () => {
     jest.clearAllMocks();
     mockPrisma.foodOrder.findUnique.mockResolvedValue({
       ...paidOrder,
-      paymentIntents: [{ id: 'intent-1', providerRef: 'REF-001', amount: 120 }],
+      paymentIntents: [
+        {
+          id: 'intent-1',
+          providerRef: 'REF-001',
+          merchantReference: 'JFD-ORDER1-AABBCC',
+          amount: 120,
+          status: 'PAID',
+        },
+      ],
     });
     mockPrisma.refund.findUnique.mockResolvedValue(null);
 
@@ -66,7 +83,7 @@ describe('RefundService', () => {
       providers: [
         RefundService,
         { provide: PrismaService, useValue: mockPrisma },
-        { provide: EbirrProviderPort, useValue: mockProvider },
+        { provide: PaymentProviderPort, useValue: mockProvider },
         { provide: AuditService, useValue: mockAudit },
         { provide: FeatureFlagsService, useValue: mockFlags },
       ],
@@ -97,7 +114,7 @@ describe('RefundService', () => {
       'customer request',
     );
     expect(result.refundId).toBe('existing-refund');
-    expect(mockProvider.cancelTransaction).not.toHaveBeenCalled();
+    expect(mockProvider.initiateRefund).not.toHaveBeenCalled();
   });
 
   it('rejects refund for non-refundable status', async () => {
@@ -121,7 +138,15 @@ describe('RefundService', () => {
   it('rejects refund when payment intent has zero amount (D8)', async () => {
     mockPrisma.foodOrder.findUnique.mockResolvedValue({
       ...paidOrder,
-      paymentIntents: [{ id: 'intent-zero', providerRef: 'REF-000', amount: 0 }],
+      paymentIntents: [
+        {
+          id: 'intent-zero',
+          providerRef: 'REF-000',
+          merchantReference: 'JFD-ORDER1-000000',
+          amount: 0,
+          status: 'PAID',
+        },
+      ],
     });
     await expect(
       service.initiateRefund('order-1', 'admin-1', 'reason'),

@@ -22,6 +22,15 @@ export class PaymentsController {
     return this.svc.initiatePayment(orderId, user.sub);
   }
 
+  @Get('orders/:orderId/payment-status')
+  @Roles('CUSTOMER')
+  getPaymentStatus(
+    @Param('orderId') orderId: string,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.svc.getPaymentStatus(orderId, user.sub);
+  }
+
   @Get('intents/:intentId/status')
   @Roles('CUSTOMER')
   getStatus(

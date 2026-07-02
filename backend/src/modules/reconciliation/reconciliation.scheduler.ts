@@ -3,7 +3,7 @@ import { Cron } from '@nestjs/schedule';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma.service';
 import { AuditService } from '../audit/audit.service';
-import { EbirrProviderPort } from '../payments/ebirr/ebirr-provider.port';
+import { PaymentProviderPort } from '../payments/providers/payment-provider.port';
 import { CustomerNotificationService } from '../notifications/customer-notification.service';
 
 const UNRESOLVED_STATUSES = ['PAYMENT_FAILED', 'EXPIRED', 'UNKNOWN'] as const;
@@ -24,7 +24,7 @@ export class ReconciliationScheduler {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly provider: EbirrProviderPort,
+    private readonly provider: PaymentProviderPort,
     private readonly audit: AuditService,
     private readonly customerNotification: CustomerNotificationService,
   ) {}
