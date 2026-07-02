@@ -94,19 +94,25 @@ jobs:
               print('Done')
           PYEOF
 
-      - name: Ensure Maps API key in AndroidManifest
+      - name: Inject Maps API key into AndroidManifest
         working-directory: customer-app
+        env:
+          GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
         run: |
           python3 - << 'PYEOF'
-          import pathlib
+          import os, pathlib
           p = pathlib.Path('android/app/src/main/AndroidManifest.xml')
           content = p.read_text()
-          if 'com.google.android.geo.API_KEY' not in content:
-              stub = ('        <meta-data\n'
+          real_key = os.environ.get('GOOGLE_MAPS_API_KEY', '').strip()
+          stub = 'DEMO_STUB_MAPS_KEY_NOT_FOR_PRODUCTION'
+          if real_key:
+              content = content.replace(stub, real_key)
+          elif 'com.google.android.geo.API_KEY' not in content:
+              meta = ('        <meta-data\n'
                       '            android:name="com.google.android.geo.API_KEY"\n'
-                      '            android:value="DEMO_STUB_MAPS_KEY_NOT_FOR_PRODUCTION"/>\n')
-              content = content.replace('</application>', stub + '    </application>')
-              p.write_text(content)
+                      f'            android:value="{stub}"/>\n')
+              content = content.replace('</application>', meta + '    </application>')
+          p.write_text(content)
           PYEOF
 
       - name: Build debug APK
@@ -191,19 +197,25 @@ jobs:
               print('Done')
           PYEOF
 
-      - name: Ensure Maps API key in AndroidManifest
+      - name: Inject Maps API key into AndroidManifest
         working-directory: rider-app
+        env:
+          GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
         run: |
           python3 - << 'PYEOF'
-          import pathlib
+          import os, pathlib
           p = pathlib.Path('android/app/src/main/AndroidManifest.xml')
           content = p.read_text()
-          if 'com.google.android.geo.API_KEY' not in content:
-              stub = ('        <meta-data\n'
+          real_key = os.environ.get('GOOGLE_MAPS_API_KEY', '').strip()
+          stub = 'DEMO_STUB_MAPS_KEY_NOT_FOR_PRODUCTION'
+          if real_key:
+              content = content.replace(stub, real_key)
+          elif 'com.google.android.geo.API_KEY' not in content:
+              meta = ('        <meta-data\n'
                       '            android:name="com.google.android.geo.API_KEY"\n'
-                      '            android:value="DEMO_STUB_MAPS_KEY_NOT_FOR_PRODUCTION"/>\n')
-              content = content.replace('</application>', stub + '    </application>')
-              p.write_text(content)
+                      f'            android:value="{stub}"/>\n')
+              content = content.replace('</application>', meta + '    </application>')
+          p.write_text(content)
           PYEOF
 
       - name: Build debug APK

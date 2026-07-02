@@ -18,10 +18,10 @@ class LocationService {
 
     _sub = Geolocator.getPositionStream(locationSettings: settings).listen((pos) async {
       try {
-        await dio.patch('/gps/update', data: {
-          'orderId': orderId,
+        await dio.post('/gps/location/$orderId', data: {
           'lat': pos.latitude,
           'lng': pos.longitude,
+          'accuracy': pos.accuracy,
         });
       } catch (_) {
         // Location updates are best-effort; silent on network failure
