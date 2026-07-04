@@ -122,7 +122,11 @@ describe('CustomerNotificationService', () => {
       expect(fcm.sendToDevice).toHaveBeenCalledWith('fcm-token-abc', {
         title: 'New Delivery Available',
         body: 'Order #JFD-002 is ready for pickup near you.',
-        data: { orderId: 'order-2', orderNumber: 'JFD-002', type: 'NEW_DELIVERY' },
+        data: {
+          orderId: 'order-2',
+          orderNumber: 'JFD-002',
+          type: 'NEW_DELIVERY',
+        },
       });
     });
 

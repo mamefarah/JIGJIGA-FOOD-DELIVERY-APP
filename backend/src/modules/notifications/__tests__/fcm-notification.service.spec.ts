@@ -32,7 +32,8 @@ const VALID_SA_JSON = JSON.stringify({
   type: 'service_account',
   project_id: 'jigjiga-test',
   private_key_id: 'key-id',
-  private_key: '-----BEGIN RSA PRIVATE KEY-----\ntest\n-----END RSA PRIVATE KEY-----\n',
+  private_key:
+    '-----BEGIN RSA PRIVATE KEY-----\ntest\n-----END RSA PRIVATE KEY-----\n',
   client_email: 'firebase@jigjiga-test.iam.gserviceaccount.com',
   client_id: '123',
   auth_uri: 'https://accounts.google.com/o/oauth2/auth',
@@ -72,10 +73,10 @@ describe('FcmNotificationService', () => {
         makeConfig(undefined) as unknown as ConfigService,
       );
       service.onModuleInit();
-      const result = await service.sendToMultiple(
-        ['token-1', 'token-2'],
-        { title: 'T', body: 'B' },
-      );
+      const result = await service.sendToMultiple(['token-1', 'token-2'], {
+        title: 'T',
+        body: 'B',
+      });
       expect(result).toEqual({ success: 0, failure: 2 });
     });
   });
@@ -129,7 +130,10 @@ describe('FcmNotificationService', () => {
       expect(mockSend).toHaveBeenCalledWith(
         expect.objectContaining({
           token: 'fcm-token-xyz',
-          notification: { title: 'Order Confirmed', body: 'Your order is confirmed.' },
+          notification: {
+            title: 'Order Confirmed',
+            body: 'Your order is confirmed.',
+          },
           data: { orderId: 'order-1', status: 'CONFIRMED' },
           android: { priority: 'high' },
         }),
@@ -137,7 +141,9 @@ describe('FcmNotificationService', () => {
     });
 
     it('returns false when FCM send throws', async () => {
-      mockSend.mockRejectedValue(new Error('messaging/invalid-registration-token'));
+      mockSend.mockRejectedValue(
+        new Error('messaging/invalid-registration-token'),
+      );
       const result = await service.sendToDevice('bad-token', {
         title: 'T',
         body: 'B',
@@ -162,10 +168,10 @@ describe('FcmNotificationService', () => {
         failureCount: 1,
         responses: [],
       });
-      const result = await service.sendToMultiple(
-        ['t1', 't2', 't3'],
-        { title: 'New delivery', body: 'Order ready' },
-      );
+      const result = await service.sendToMultiple(['t1', 't2', 't3'], {
+        title: 'New delivery',
+        body: 'Order ready',
+      });
       expect(result).toEqual({ success: 2, failure: 1 });
     });
 
@@ -179,7 +185,10 @@ describe('FcmNotificationService', () => {
     });
 
     it('returns zero success/failure when token list is empty', async () => {
-      const result = await service.sendToMultiple([], { title: 'T', body: 'B' });
+      const result = await service.sendToMultiple([], {
+        title: 'T',
+        body: 'B',
+      });
       expect(result).toEqual({ success: 0, failure: 0 });
       expect(mockSendEachForMulticast).not.toHaveBeenCalled();
     });
