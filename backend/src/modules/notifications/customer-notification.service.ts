@@ -80,8 +80,9 @@ export class CustomerNotificationService {
     });
     if (!order) return;
 
+    // FoodOrder.customerId references CustomerProfile.id, not User.id.
     const profile = await this.prisma.customerProfile.findUnique({
-      where: { userId: order.customerId },
+      where: { id: order.customerId },
       select: { fcmToken: true },
     });
     if (!profile?.fcmToken) return;

@@ -1,7 +1,7 @@
 import { CustomerNotificationService } from '../customer-notification.service';
 
 const makeOrder = (overrides = {}) => ({
-  customerId: 'user-1',
+  customerId: 'profile-1', // CustomerProfile.id, not User.id
   orderNumber: 'JFD-001',
   ...overrides,
 });
@@ -53,6 +53,14 @@ describe('CustomerNotificationService', () => {
           orderNumber: 'JFD-001',
           status: 'CONFIRMED',
         },
+      });
+    });
+
+    it('looks up the customer profile by CustomerProfile.id, not User.id', async () => {
+      await service.notifyOrderStatusChange('order-1', 'CONFIRMED');
+      expect(prisma.customerProfile.findUnique).toHaveBeenCalledWith({
+        where: { id: 'profile-1' },
+        select: { fcmToken: true },
       });
     });
 
