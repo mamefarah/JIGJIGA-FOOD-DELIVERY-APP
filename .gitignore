@@ -10,3 +10,4 @@ postgres_data/
 .DS_Store
 .idea/
 *.swp
+**/GeneratedPluginRegistrant.java
