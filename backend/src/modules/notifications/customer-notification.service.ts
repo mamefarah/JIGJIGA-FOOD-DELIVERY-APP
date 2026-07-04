@@ -87,6 +87,11 @@ export class CustomerNotificationService {
     });
     if (!profile?.fcmToken) return;
 
+    // Token value itself is never logged (CLAUDE.md §10 redaction rule).
+    this.logger.debug(
+      `FCM token retrieved for order ${order.orderNumber} (customer profile ${order.customerId})`,
+    );
+
     const sent = await this.fcm.sendToDevice(profile.fcmToken, {
       title: msg.title,
       body: msg.body,

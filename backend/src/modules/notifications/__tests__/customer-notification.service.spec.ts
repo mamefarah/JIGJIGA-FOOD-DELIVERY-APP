@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { CustomerNotificationService } from '../customer-notification.service';
 
 const makeOrder = (overrides = {}) => ({
@@ -62,6 +63,34 @@ describe('CustomerNotificationService', () => {
         where: { id: 'profile-1' },
         select: { fcmToken: true },
       });
+    });
+
+    it('logs FCM token retrieval without printing the raw token', async () => {
+      const debugSpy = jest.spyOn(Logger.prototype, 'debug');
+      await service.notifyOrderStatusChange('order-1', 'CONFIRMED');
+
+      expect(debugSpy).toHaveBeenCalledWith(
+        expect.stringContaining(
+          'FCM token retrieved for order JFD-001 (customer profile profile-1)',
+        ),
+      );
+      expect(debugSpy.mock.calls.some(([msg]) => String(msg).includes('fcm-token-abc'))).toBe(
+        false,
+      );
+
+      debugSpy.mockRestore();
+    });
+
+    it('does not log token retrieval when the profile has no token', async () => {
+      const debugSpy = jest.spyOn(Logger.prototype, 'debug');
+      prisma.customerProfile.findUnique.mockResolvedValue(makeProfile(null));
+
+      await service.notifyOrderStatusChange('order-1', 'CONFIRMED');
+
+      expect(debugSpy).not.toHaveBeenCalledWith(
+        expect.stringContaining('FCM token retrieved'),
+      );
+      debugSpy.mockRestore();
     });
 
     it('sends FCM for PAYMENT_FAILED status', async () => {
