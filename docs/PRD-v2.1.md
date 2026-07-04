@@ -7,6 +7,8 @@
 **Status:** Conditionally approved for MVP planning  
 **Controlling specification:** This document governs all product, architecture, security, payment, operational, testing, and pilot decisions unless replaced by a formally approved amendment.
 
+> **Amended by PRD v2.2 §3.1 (Payment Gateway Decision):** Chapa is the confirmed payment gateway aggregator used to process eBirr transactions. Provisions below that assumed a direct proprietary eBirr integration (§5.3, §14) are superseded accordingly. eBirr remains the customer-facing payment method and the underlying business rules in §5.1 are unchanged.
+
 ---
 
 ## 1. Amendment Purpose
@@ -77,8 +79,8 @@ The food module must use, where practical:
 - Restaurant and menu management
 - Food search, cart, checkout, and ordering
 - eBirr online pre-payment only
-- eBirpay Express Merchant API integration
-- Redirect-based `approvedUrl` payment flow
+- Chapa payment gateway aggregator integration (eBirr processed via Chapa; see PRD v2.2 §3.1)
+- Redirect-based `checkout_url` payment flow (Chapa's equivalent of the originally-assumed `approvedUrl`)
 - `PENDING_PAYMENT` and `AWAITING_VERIFICATION` state engine
 - Server-side payment verification and polling
 - Late-payment reconciliation jobs
@@ -136,6 +138,7 @@ Restaurants do not receive a dedicated portal in MVP. They receive confirmed pai
 ### 5.1 eBirr Pre-Payment Only
 
 - eBirr is the exclusive MVP payment rail.
+- Chapa is the confirmed payment gateway aggregator used to process eBirr transactions (PRD v2.2 §3.1). eBirr is implemented and operated through Chapa's merchant API, checkout, and webhook contract — not through a direct proprietary eBirr integration.
 - No verified payment means no confirmed order.
 - Riders never collect cash.
 - Restaurants must not prepare unverified orders.
@@ -165,17 +168,18 @@ Detailed flow:
 9. Failed verification sets payment/order to `PAYMENT_FAILED` or `EXPIRED`.
 10. Restaurant notification and rider assignment are blocked until payment is verified.
 
-### 5.3 eBirr Integration Constraints
+### 5.3 eBirr Integration Constraints (via Chapa Aggregator)
 
-The integration currently assumes:
+**Amended by PRD v2.2 §3.1.** eBirr is processed through Chapa, the confirmed payment gateway aggregator, rather than through a direct proprietary eBirr integration. The original endpoint assumptions below (proprietary eBirr Merchant API) are superseded by Chapa's confirmed contract:
 
-- Redirect-based payment using `approvedUrl`
-- Authentication through custom `Authorization-token` header
-- Transaction status verification through `/api/v2/merchant/transaction-info`
-- Refund/reversal request through `POST /api/v2/merchant/payment/cancel`
-- No asynchronous webhook or callback unless eBirr merchant support confirms otherwise
+- Redirect-based payment using a `checkout_url` returned by Chapa's `POST /transaction/initialize`
+- Authentication through an `Authorization: Bearer <CHASECK_TEST_...>` secret-key header (Chapa Test Mode key format)
+- Transaction status verification through `GET /transaction/verify/{tx_ref}`
+- Refund/reversal request through `POST /refund`
+- Asynchronous webhook support **confirmed**: Chapa calls back to `POST /payments/chapa/webhook` with an `x-chapa-signature` HMAC-SHA256 header; the backend never trusts the webhook body alone and always re-verifies via the transaction-status endpoint before changing state
+- Chapa Live Mode is not authorized for this project until a separate production safeguard and approval are in place; only `CHAPA_MODE=test` is permitted at the code level
 
-These assumptions remain provisional until confirmed in writing by eBirr merchant support.
+The Chapa refund-status endpoint (a dedicated status check for a previously initiated refund) is not yet confirmed for Test Mode and remains a pilot blocker (see PRD v2.2 §14).
 
 ### 5.4 Ghost-Order Mitigation
 
@@ -183,7 +187,7 @@ The app must not assume payment success because the payment page closes or the c
 
 The customer app must:
 
-- Open eBirr through Android Custom Tabs
+- Open the Chapa-hosted checkout (which processes the eBirr payment) through Android Custom Tabs
 - Handle deep-link return when available
 - Use an `onResume` lifecycle hook
 - Query backend for final payment state
@@ -301,14 +305,14 @@ Required audit fields:
 
 ### 5.10 Online Refund Rule
 
-Refunds must be processed digitally through the NestJS backend. The browser must never call eBirr directly.
+Refunds must be processed digitally through the NestJS backend. The browser must never call Chapa or eBirr directly.
 
 Refund workflow:
 
 1. Authorized admin selects an eligible paid order.
 2. Admin provides a refund reason.
 3. Backend validates role, object access, status, amount, and idempotency.
-4. Backend sends the reversal request to eBirr.
+4. Backend sends the reversal request to Chapa, which processes the eBirr reversal.
 5. Backend records request and response data.
 6. Payment becomes `REFUNDED` or `REFUND_FAILED`.
 7. Order state updates accordingly.
@@ -659,23 +663,26 @@ The project plan must account for account-specific Google Play testing requireme
 
 ---
 
-## 14. Required eBirr Merchant Confirmation
+## 14. Required Chapa Merchant Confirmation
 
-Before real eBirr integration is declared complete, obtain written answers to:
+**Amended by PRD v2.2 §3.1 — supersedes the original direct-eBirr merchant confirmation gate.** Chapa is the confirmed payment gateway aggregator for eBirr transactions. The following are resolved through Chapa's implemented contract:
 
-1. Does eBirpay support callbacks, webhooks, IPN, or server notifications?
-2. What is the payment reversal/refund eligibility window?
-3. What are the official sandbox access, credential, and testing steps?
-4. Is `Authorization-token` the required authentication header?
-5. Are the transaction-info and payment-cancel endpoints correct?
-6. What are the transaction expiry, settlement, and retry rules?
+1. Callback/webhook support: **confirmed** — Chapa calls back via `POST /payments/chapa/webhook` with HMAC-SHA256 signature (`x-chapa-signature`); implemented and unit-tested.
+2. Authentication: **confirmed** — `Authorization: Bearer <CHASECK_TEST_...>` secret-key header.
+3. Payment initiation and transaction-status endpoints: **confirmed** — `POST /transaction/initialize`, `GET /transaction/verify/{tx_ref}`.
+4. Refund/reversal initiation endpoint: **confirmed** — `POST /refund`.
+
+The following remain open and must be confirmed in writing (via Chapa merchant support or official documentation) before Pilot Launch:
+
+1. Payment reversal/refund eligibility window for eBirr transactions routed through Chapa.
+2. The Chapa refund-status endpoint behavior in Test Mode (not yet exposed/confirmed — `getRefundStatus` currently returns `REFUND_UNKNOWN`).
+3. Transaction expiry, settlement timing, and retry rules specific to eBirr transactions.
+4. Chapa Live Mode onboarding and production credential process.
 
 Decision rules:
 
-- No callback support: keep polling architecture.
-- Callback support exists: callback becomes primary; polling remains fallback.
-- Reversal unavailable or limited: redesign refund policy before pilot.
-- Sandbox delayed: use a mock provider, but do not declare live integration complete.
+- Refund-status endpoint unconfirmed: keep manual/admin-mediated refund verification until confirmed.
+- Live Mode not yet approved: keep `CHAPA_MODE=test` and the `mock` provider for all development; do not declare live integration complete.
 
 ---
 
@@ -780,7 +787,7 @@ Jigjiga Food Delivery is an eBirr-prepaid, GPS-enabled food delivery module buil
 
 PRD v2.1 requires:
 
-- eBirr payment verification
+- eBirr payment verification (via Chapa, the confirmed payment gateway aggregator — PRD v2.2 §3.1)
 - Late-payment reconciliation
 - Restaurant WhatsApp/SMS notification
 - Outage kill switch

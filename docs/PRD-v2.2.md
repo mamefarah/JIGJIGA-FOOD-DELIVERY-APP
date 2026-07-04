@@ -34,6 +34,20 @@ Until then:
 - document every future integration decision in an Architecture Decision Record;
 - do not break existing parcel-delivery functionality.
 
+### 3.1 Payment Gateway Decision: Chapa as the Confirmed eBirr Aggregator
+
+PRD v2.1 §5.1 and §5.3 assumed a direct proprietary integration with eBirr's Merchant API. That assumption is superseded by this amendment.
+
+Chapa is the confirmed payment gateway aggregator used to process eBirr transactions for this project. Chapa's merchant API, checkout, and webhook contract — not a direct proprietary eBirr integration — is the implemented and approved payment abstraction baseline. See PRD v2.1 §5.3 (as amended) for the current endpoint contract.
+
+This decision does not change the underlying business rules in PRD v2.1 §5.1: eBirr remains the customer-facing payment method, no verified payment means no confirmed order, riders never collect cash, and no Cash on Delivery or second payment rail is introduced. Chapa is the transport/aggregation layer through which eBirr payments are initiated, verified, and reversed.
+
+Chapa Live Mode is not authorized until a separate production safeguard and approval are in place (`CHAPA_MODE=live` is blocked at the code level in `backend/src/modules/payments/providers/chapa/chapa.config.ts`). Until then, `PAYMENT_PROVIDER=chapa` with `CHAPA_MODE=test` is the approved implementation path, alongside the `mock` provider for local development and testing.
+
+The Chapa refund-status endpoint has not yet been confirmed for Test Mode (see §14). Refund initiation is implemented and reversal requests are sent to Chapa, but automated refund-status polling remains an open item before pilot.
+
+The direct `EbirrProviderPort` / `MockEbirrAdapter` interface (which assumed the original proprietary eBirr contract) has been retired as unused code. Do not reintroduce a parallel direct-eBirr integration without a new PRD amendment.
+
 ## 4. Source of Truth
 
 Authoritative documents:
@@ -69,7 +83,7 @@ Use these labels:
 - **Pilot-ready:** operational procedures, monitoring, rollback, security, and end-to-end tests pass.
 - **Production-ready:** all production gate requirements pass.
 
-The current eBirr and WhatsApp/SMS implementations are not integrated while they use mocks or stubs.
+The current WhatsApp/SMS implementation is not integrated while it uses a stub. The eBirr payment rail, implemented via the Chapa aggregator (§3.1), is **Implemented** in Chapa Test Mode; it is not yet **Integrated** until real Chapa Test Mode credentials are injected and an end-to-end transaction is verified, and it is not **Pilot-ready** until Chapa Live Mode is approved and the refund-status endpoint is confirmed.
 
 ## 7. State Ownership
 
@@ -215,8 +229,8 @@ A PR must not merge unless required lint, type-check, build, migration validatio
 
 ## 14. Current Pilot Blockers
 
-1. Written eBirr merchant confirmation.
-2. Live eBirr adapter and production-equivalent testing.
+1. Chapa Live Mode credentials and production onboarding (eBirr is accessed through Chapa; direct eBirr merchant confirmation is superseded by §3.1).
+2. Chapa Test Mode end-to-end verification with real credentials, and confirmation of the Chapa refund-status endpoint.
 3. Real WhatsApp/SMS restaurant notification provider.
 4. Firebase credentials and delivery testing.
 5. Google Maps configuration.
@@ -227,11 +241,17 @@ A PR must not merge unless required lint, type-check, build, migration validatio
 10. Google Play internal and closed testing.
 11. Pilot onboarding and operational procedures.
 
-## 15. eBirr Confirmation Gate
+## 15. Chapa Confirmation Gate
 
-Do not invent or assume the final eBirr contract. Written confirmation is required for sandbox access, authentication, payment initiation, `approvedUrl`, transaction status, callbacks or IPN, signature rules, expiry, retries, refunds, fees, settlement, reconciliation, and production onboarding.
+Chapa is the confirmed payment gateway aggregator for eBirr transactions (§3.1). Do not invent or assume Chapa's contract beyond what is documented in Chapa's official merchant API docs and implemented in `backend/src/modules/payments/providers/chapa/`.
 
-Until confirmed, retain `MockEbirrAdapter` and label the integration as mocked.
+The following remain open and must be confirmed in writing (via Chapa merchant support or official docs) before Pilot Launch:
+
+- Chapa Live Mode onboarding and production credentials.
+- The Chapa refund-status endpoint behavior in Test Mode (currently unconfirmed; `getRefundStatus` returns `REFUND_UNKNOWN`).
+- Settlement timing, fees, and retry/backoff rules for eBirr transactions routed through Chapa.
+
+Until Chapa Live Mode is approved and these items are confirmed, retain the `mock` payment provider for local development and testing, and label the eBirr-via-Chapa integration as Test Mode only, not production-ready.
 
 ## 16. Change Governance
 

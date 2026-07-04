@@ -22,8 +22,8 @@ The system supports an internal end-to-end demonstration using mock integrations
 
 Current external blockers include:
 
-- written eBirr merchant confirmation;
-- live eBirr adapter and sandbox or production-equivalent verification;
+- Chapa Live Mode credentials and production-equivalent end-to-end verification (eBirr is processed via the confirmed Chapa aggregator; see §7);
+- confirmation of the Chapa refund-status endpoint for Test Mode;
 - real WhatsApp/SMS restaurant notification provider;
 - Firebase credentials and delivery testing;
 - Google Maps configuration;
@@ -107,27 +107,29 @@ The NestJS backend is the source of truth. Never infer payment success from:
 
 The app may refresh status on resume, but only the backend may confirm payment.
 
-## 7. eBirr Guardrails
+## 7. Payment Gateway Guardrails (Chapa / eBirr Aggregation)
 
-Treat all provider details as provisional until eBirr confirms them in writing, including:
+Chapa is the approved payment gateway aggregator used to process eBirr transactions (see `docs/PRD-v2.2.md` §3.1). The `PaymentProviderPort` abstraction with `ChapaAdapter` (Test Mode) and `MockPaymentAdapter` is the implemented payment baseline. The direct `EbirrProviderPort` / `MockEbirrAdapter` interface has been retired — do not reintroduce a parallel direct-eBirr integration without a new PRD amendment.
 
-- sandbox access and credentials;
-- authentication headers;
-- payment initiation request and response;
-- `approvedUrl` behavior;
-- transaction-status endpoint;
-- callback, webhook, or IPN support;
-- signature and replay-protection rules;
-- expiry and retry behavior;
-- refund or reversal endpoint and eligibility window;
-- fees and settlement timing;
-- production onboarding.
+The following Chapa contract details are confirmed and implemented (`backend/src/modules/payments/providers/chapa/`):
 
-Keep the provider interface and `MockEbirrAdapter` until the real contract is confirmed.
+- authentication via `Authorization: Bearer <CHASECK_TEST_...>` secret key;
+- payment initiation via `POST /transaction/initialize`, returning `checkout_url`;
+- transaction-status verification via `GET /transaction/verify/{tx_ref}`;
+- refund/reversal initiation via `POST /refund`;
+- webhook support via `POST /payments/chapa/webhook` with `x-chapa-signature` HMAC-SHA256, deduplicated and always re-verified against the transaction-status endpoint before changing state.
 
-Never expose eBirr secrets to Flutter or the admin browser.
+The following remain provisional until confirmed in writing (via Chapa merchant support or official docs):
 
-Never label the eBirr integration complete while it uses a mock, lacks credentials, or has not passed provider-backed end-to-end tests.
+- the Chapa refund-status endpoint behavior in Test Mode (currently returns `REFUND_UNKNOWN`);
+- refund eligibility window, settlement timing, and retry rules for eBirr transactions routed through Chapa;
+- Chapa Live Mode production onboarding.
+
+`CHAPA_MODE=live` is blocked at the code level (`chapa.config.ts`) and must remain blocked until a separate production safeguard and explicit approval are in place. Keep the `mock` payment provider available for local development and testing.
+
+Never expose Chapa secrets (`CHAPA_SECRET_KEY`, `CHAPA_WEBHOOK_SECRET`) to Flutter or the admin browser.
+
+Never label the eBirr-via-Chapa integration complete while it uses `CHAPA_MODE=test` without real credentials, lacks end-to-end verification, or has not passed provider-backed tests. Test Mode with real credentials is Implemented; it is not Integrated or Pilot-ready until Live Mode is approved and the open items above are confirmed.
 
 ## 8. Reliability Controls
 
@@ -374,7 +376,7 @@ Unless the user approves a different priority:
 5. Flutter and admin tests;
 6. Firebase and Google Maps configuration;
 7. restaurant notification provider;
-8. eBirr confirmation and live adapter;
+8. Chapa Live Mode confirmation and credentials (eBirr accessed via Chapa aggregation);
 9. staging, monitoring, backups, and restore testing;
 10. Google Play internal and closed testing;
 11. pilot onboarding and go/no-go review.

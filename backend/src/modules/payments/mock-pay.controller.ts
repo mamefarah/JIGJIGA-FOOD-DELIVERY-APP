@@ -12,12 +12,12 @@ import { MockPaymentAdapter } from './providers/mock-payment.adapter';
 /**
  * Demo-only controller that serves a browser-accessible mock payment page.
  *
- * MockEbirrAdapter returns URLs pointing here so the Flutter checkout flow
+ * MockPaymentAdapter returns URLs pointing here so the Flutter checkout flow
  * can use the same launchUrl production path without any special casing.
  * This controller must remain no-auth (browser opens it directly) and should
- * only be wired up while MockEbirrAdapter is the active eBirr provider.
+ * only be wired up while MockPaymentAdapter (PAYMENT_PROVIDER=mock) is active.
  *
- * Replace MockEbirrAdapter with LiveEbirrAdapter to remove this flow entirely.
+ * Remove this flow once PAYMENT_PROVIDER is permanently set to "chapa".
  */
 @Controller('payments')
 export class MockPayController {
