@@ -31,8 +31,30 @@ const Map<String, String> _statusLabels = {
   'DELIVERED': 'Delivered',
   'PAYMENT_FAILED': 'Payment failed',
   'CANCELLED': 'Cancelled',
+  'EXPIRED': 'Verification expired',
   'REFUNDED': 'Refunded',
 };
+
+/// Verification UX copy per PRD-v2.1 §6.1. The backend is the sole source of
+/// truth for payment state — this only stages *how long to keep showing the
+/// "checking" copy* on top of whatever status the backend last reported.
+String? verificationMessageFor(OrderDetail order, DateTime now) {
+  if (order.status == 'AWAITING_VERIFICATION') {
+    final reference = order.paymentInitiatedAt ?? order.createdAt;
+    final elapsed = now.difference(reference);
+    if (elapsed <= const Duration(seconds: 30)) {
+      return 'We are checking your eBirr payment.';
+    }
+    if (elapsed <= const Duration(minutes: 2)) {
+      return 'You can safely leave this screen. We will notify you.';
+    }
+    return 'Do not pay again. Verification is still in progress.';
+  }
+  if (order.status == 'EXPIRED') {
+    return 'If money was deducted, the system will re-check and process a refund if required.';
+  }
+  return null;
+}
 
 class OrderTrackingScreen extends ConsumerStatefulWidget {
   final String orderId;
@@ -45,8 +67,10 @@ class OrderTrackingScreen extends ConsumerStatefulWidget {
 class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
   Timer? _pollingTimer;
   Timer? _locationTimer;
+  Timer? _verificationTicker;
   _RiderLocation? _riderLocation;
   GoogleMapController? _mapController;
+  DateTime _now = DateTime.now();
 
   static const _jigjiga = LatLng(9.3516, 42.7945);
 
@@ -62,6 +86,11 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
       _fetchRiderLocation();
     });
     _fetchRiderLocation();
+    // Ticks the verification message through its 0-30s / 30s-2m / >2m stages
+    // without waiting on a network refresh (PRD §6.1).
+    _verificationTicker = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() => _now = DateTime.now());
+    });
   }
 
   Future<void> _fetchRiderLocation() async {
@@ -88,6 +117,7 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
   void dispose() {
     _pollingTimer?.cancel();
     _locationTimer?.cancel();
+    _verificationTicker?.cancel();
     _mapController?.dispose();
     super.dispose();
   }
@@ -137,6 +167,25 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
                   ),
                 ),
               ),
+              if (verificationMessageFor(order, _now) case final message?) ...[
+                const SizedBox(height: 12),
+                Card(
+                  color: Colors.blue.withOpacity(0.08),
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(Icons.info_outline, color: Colors.blue, size: 20),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(message, style: const TextStyle(fontSize: 13)),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(height: 16),
               if (['PICKED_UP', 'ON_THE_WAY'].contains(order.status)) ...[
                 const Text('Live Location', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
@@ -210,7 +259,7 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
 
   Color _statusColor(String status) {
     if (status == 'DELIVERED') return Colors.green;
-    if (['PAYMENT_FAILED', 'CANCELLED'].contains(status)) return Colors.red;
+    if (['PAYMENT_FAILED', 'CANCELLED', 'EXPIRED'].contains(status)) return Colors.red;
     if (['PICKED_UP', 'ON_THE_WAY'].contains(status)) return Colors.blue;
     return Colors.orange;
   }

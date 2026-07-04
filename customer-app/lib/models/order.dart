@@ -47,6 +47,7 @@ class OrderDetail extends OrderSummary {
   final double subtotal;
   final String deliveryAddress;
   final String? checkoutUrl;
+  final DateTime? paymentInitiatedAt;
 
   const OrderDetail({
     required super.id,
@@ -60,10 +61,14 @@ class OrderDetail extends OrderSummary {
     required this.subtotal,
     required this.deliveryAddress,
     this.checkoutUrl,
+    this.paymentInitiatedAt,
   });
 
   factory OrderDetail.fromJson(Map<String, dynamic> json) {
     final summary = OrderSummary.fromJson(json);
+    final latestIntent = (json['paymentIntents'] as List<dynamic>?)
+        ?.cast<Map<String, dynamic>>()
+        .firstOrNull;
     return OrderDetail(
       id: summary.id,
       orderNumber: summary.orderNumber,
@@ -77,9 +82,10 @@ class OrderDetail extends OrderSummary {
       deliveryFee: (json['deliveryFee'] as num).toDouble(),
       subtotal: (json['subtotal'] as num).toDouble(),
       deliveryAddress: json['deliveryAddress'] as String,
-      checkoutUrl: (json['paymentIntents'] as List<dynamic>?)
-          ?.firstOrNull
-          .toString(),
+      checkoutUrl: latestIntent?['approvedUrl'] as String?,
+      paymentInitiatedAt: latestIntent?['createdAt'] != null
+          ? DateTime.parse(latestIntent!['createdAt'] as String)
+          : null,
     );
   }
 }

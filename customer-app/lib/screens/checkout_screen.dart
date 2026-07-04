@@ -83,7 +83,14 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> with WidgetsBin
         _pendingOrderId = orderId;
         final uri = Uri.parse(checkoutUrl);
         if (await canLaunchUrl(uri)) {
-          await launchUrl(uri, mode: LaunchMode.externalApplication);
+          // Android Custom Tabs (SFSafariViewController on iOS) keep the
+          // customer inside the app's task rather than handing off to an
+          // external browser (PRD §6.1).
+          await launchUrl(
+            uri,
+            mode: LaunchMode.inAppBrowserView,
+            browserConfiguration: const BrowserConfiguration(showTitle: true),
+          );
         }
         if (mounted) context.go('/orders/$orderId/tracking');
       } else {
