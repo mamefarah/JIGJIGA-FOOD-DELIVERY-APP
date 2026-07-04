@@ -6,6 +6,7 @@ import { AuditService } from '../audit/audit.service';
 import { PaymentProviderPort } from './providers/payment-provider.port';
 import { CustomerNotificationService } from '../notifications/customer-notification.service';
 import { RestaurantNotificationService } from '../notifications/restaurant-notification.service';
+import { AdminNotificationService } from '../notifications/admin-notification.service';
 
 /**
  * Escalating verification worker (PRD §5.5).
@@ -25,6 +26,11 @@ export class PaymentVerificationWorker {
   private readonly TIMEOUT_MS = Number(
     process.env.PAYMENT_VERIFICATION_TIMEOUT_MS ?? 30 * 60 * 1000,
   );
+  // Admin "verification stuck" alert (PRD-v2.1 §10) fires once an intent
+  // outlives the fast + medium polling phases (2m + 5m) without resolving.
+  private readonly STUCK_MS = Number(
+    process.env.PAYMENT_VERIFICATION_STUCK_MS ?? 7 * 60 * 1000,
+  );
 
   constructor(
     private readonly prisma: PrismaService,
@@ -32,6 +38,7 @@ export class PaymentVerificationWorker {
     private readonly audit: AuditService,
     private readonly customerNotification: CustomerNotificationService,
     private readonly restaurantNotification: RestaurantNotificationService,
+    private readonly adminNotification: AdminNotificationService,
   ) {}
 
   @Interval(5000)
@@ -48,6 +55,9 @@ export class PaymentVerificationWorker {
       if (ageMs > this.TIMEOUT_MS) {
         await this.expire(intent.id, intent.orderId);
         continue;
+      }
+      if (ageMs > this.STUCK_MS && !intent.stuckAlertSentAt) {
+        await this.flagStuck(intent.id, intent.orderId, ageMs);
       }
       if (!this.shouldPollNow(intent.id, ageMs)) continue;
 
@@ -187,6 +197,31 @@ export class PaymentVerificationWorker {
       resourceType: 'PaymentIntent',
       after: { paymentStatus: 'PAYMENT_FAILED', failureCode: code },
     });
+  }
+
+  private async flagStuck(
+    intentId: string,
+    orderId: string,
+    ageMs: number,
+  ): Promise<void> {
+    // Atomic claim so only one worker instance sends the alert.
+    const claimed = await this.prisma.paymentIntent.updateMany({
+      where: { id: intentId, stuckAlertSentAt: null },
+      data: { stuckAlertSentAt: new Date() },
+    });
+    if (claimed.count === 0) return;
+
+    const order = await this.prisma.foodOrder.findUnique({
+      where: { id: orderId },
+      select: { orderNumber: true },
+    });
+    if (!order) return;
+
+    await this.adminNotification.notifyVerificationStuck(
+      orderId,
+      order.orderNumber,
+      Math.round(ageMs / 60000),
+    );
   }
 
   private async expire(intentId: string, orderId: string): Promise<void> {

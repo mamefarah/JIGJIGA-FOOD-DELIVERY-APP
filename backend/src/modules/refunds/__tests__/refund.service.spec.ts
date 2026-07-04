@@ -5,9 +5,11 @@ import { PrismaService } from '../../../prisma.service';
 import { AuditService } from '../../audit/audit.service';
 import { PaymentProviderPort } from '../../payments/providers/payment-provider.port';
 import { FeatureFlagsService } from '../../feature-flags/feature-flags.service';
+import { AdminNotificationService } from '../../notifications/admin-notification.service';
 
 const paidOrder = {
   id: 'order-1',
+  orderNumber: 'JFD-001',
   status: 'CONFIRMED',
   restaurantId: 'rest-1',
   riderId: null,
@@ -36,6 +38,7 @@ const mockPrisma = {
     }),
     update: jest.fn(),
     findMany: jest.fn().mockResolvedValue([]),
+    count: jest.fn().mockResolvedValue(1),
   },
   refundAttempt: { create: jest.fn() },
   $transaction: jest
@@ -59,6 +62,11 @@ const mockFlags = {
   isEnabled: jest.fn().mockResolvedValue(true),
   requireEnabled: jest.fn().mockResolvedValue(undefined),
 };
+const mockAdminNotification = {
+  notifyRefundFailed: jest.fn().mockResolvedValue(undefined),
+  notifySuspiciousRefund: jest.fn().mockResolvedValue(undefined),
+  notifyRefundRiskThreshold: jest.fn().mockResolvedValue(undefined),
+};
 
 describe('RefundService', () => {
   let service: RefundService;
@@ -78,6 +86,13 @@ describe('RefundService', () => {
       ],
     });
     mockPrisma.refund.findUnique.mockResolvedValue(null);
+    mockPrisma.refund.count.mockResolvedValue(1);
+    (mockProvider.initiateRefund as jest.Mock).mockResolvedValue({
+      success: true,
+      refundRef: 'REFUND-REF-001',
+      status: 'REFUNDED',
+      rawResponse: {},
+    });
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -86,6 +101,7 @@ describe('RefundService', () => {
         { provide: PaymentProviderPort, useValue: mockProvider },
         { provide: AuditService, useValue: mockAudit },
         { provide: FeatureFlagsService, useValue: mockFlags },
+        { provide: AdminNotificationService, useValue: mockAdminNotification },
       ],
     }).compile();
     service = module.get(RefundService);
@@ -158,5 +174,65 @@ describe('RefundService', () => {
     expect(summary).toHaveProperty('totalRefunds');
     expect(summary).toHaveProperty('suspiciousAdmins');
     expect(summary).toHaveProperty('postPickupFlags');
+  });
+
+  describe('admin alerts (PRD-v2.1 §10)', () => {
+    it('alerts admins when the refund fails after retries', async () => {
+      (mockProvider.initiateRefund as jest.Mock).mockResolvedValue({
+        success: false,
+        status: 'REFUND_FAILED',
+        rawResponse: {},
+      });
+
+      await service.initiateRefund('order-1', 'admin-1', 'reason');
+
+      expect(mockAdminNotification.notifyRefundFailed).toHaveBeenCalledWith(
+        'order-1',
+        'JFD-001',
+        'refund-1',
+      );
+    });
+
+    it('does not alert refund-failed when the refund succeeds', async () => {
+      await service.initiateRefund('order-1', 'admin-1', 'reason');
+      expect(mockAdminNotification.notifyRefundFailed).not.toHaveBeenCalled();
+    });
+
+    it('alerts admins on a suspicious post-pickup refund', async () => {
+      mockPrisma.foodOrder.findUnique.mockResolvedValue({
+        ...paidOrder,
+        status: 'ON_THE_WAY',
+      });
+
+      await service.initiateRefund('order-1', 'admin-1', 'reason');
+
+      expect(mockAdminNotification.notifySuspiciousRefund).toHaveBeenCalledWith(
+        'order-1',
+        'JFD-001',
+        'ON_THE_WAY',
+      );
+    });
+
+    it('does not alert suspicious refund for a normal pre-pickup status', async () => {
+      await service.initiateRefund('order-1', 'admin-1', 'reason');
+      expect(mockAdminNotification.notifySuspiciousRefund).not.toHaveBeenCalled();
+    });
+
+    it('alerts admins when the daily refund threshold is exceeded', async () => {
+      mockPrisma.refund.count.mockResolvedValue(4);
+
+      await service.initiateRefund('order-1', 'admin-1', 'reason');
+
+      expect(mockAdminNotification.notifyRefundRiskThreshold).toHaveBeenCalledWith(
+        'admin-1',
+        4,
+      );
+    });
+
+    it('does not alert risk threshold when at or below the daily limit', async () => {
+      mockPrisma.refund.count.mockResolvedValue(3);
+      await service.initiateRefund('order-1', 'admin-1', 'reason');
+      expect(mockAdminNotification.notifyRefundRiskThreshold).not.toHaveBeenCalled();
+    });
   });
 });

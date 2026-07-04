@@ -12,6 +12,7 @@ import {
   FeatureFlagsService,
   FLAGS,
 } from '../feature-flags/feature-flags.service';
+import { AdminNotificationService } from '../notifications/admin-notification.service';
 
 const REFUNDABLE_STATUSES = [
   'CONFIRMED',
@@ -27,6 +28,9 @@ const REFUNDABLE_STATUSES = [
 ];
 const SUSPICIOUS_POST_PICKUP = ['PICKED_UP', 'ON_THE_WAY', 'DELIVERED'];
 const MAX_REFUND_RETRIES = 3;
+// Admin refund-risk alert threshold (CLAUDE.md §12 / PRD-v2.1 §10): more than
+// three refunds by one admin in a day is flagged.
+const DAILY_REFUND_RISK_THRESHOLD = 3;
 
 @Injectable()
 export class RefundService {
@@ -37,6 +41,7 @@ export class RefundService {
     private readonly provider: PaymentProviderPort,
     private readonly audit: AuditService,
     private readonly flags: FeatureFlagsService,
+    private readonly adminNotification: AdminNotificationService,
   ) {}
 
   /**
@@ -190,7 +195,41 @@ export class RefundService {
       metadata: { reason, adminId },
     });
 
+    if (refundStatus === 'REFUND_FAILED') {
+      await this.adminNotification.notifyRefundFailed(
+        orderId,
+        order.orderNumber,
+        refund.id,
+      );
+    }
+
+    if (flagSuspicious) {
+      await this.adminNotification.notifySuspiciousRefund(
+        orderId,
+        order.orderNumber,
+        order.status,
+      );
+    }
+
+    const refundCountToday = await this.countAdminRefundsToday(adminId);
+    if (refundCountToday > DAILY_REFUND_RISK_THRESHOLD) {
+      await this.adminNotification.notifyRefundRiskThreshold(
+        adminId,
+        refundCountToday,
+      );
+    }
+
     return { refundId: refund.id };
+  }
+
+  private async countAdminRefundsToday(adminId: string): Promise<number> {
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    const end = new Date();
+    end.setHours(23, 59, 59, 999);
+    return this.prisma.refund.count({
+      where: { adminId, createdAt: { gte: start, lte: end } },
+    });
   }
 
   async getDailyRiskSummary(date?: Date): Promise<Record<string, unknown>> {

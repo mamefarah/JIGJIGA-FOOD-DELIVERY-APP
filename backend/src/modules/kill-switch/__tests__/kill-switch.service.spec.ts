@@ -10,14 +10,20 @@ const makePrisma = () => ({
   },
 });
 
+const makeAdminNotification = () => ({
+  notifyKillSwitchActivated: jest.fn().mockResolvedValue(undefined),
+});
+
 describe('KillSwitchService', () => {
   let service: KillSwitchService;
   let prisma: ReturnType<typeof makePrisma>;
+  let adminNotification: ReturnType<typeof makeAdminNotification>;
 
   beforeEach(() => {
     jest.resetAllMocks();
     prisma = makePrisma();
-    service = new KillSwitchService(prisma as any);
+    adminNotification = makeAdminNotification();
+    service = new KillSwitchService(prisma as any, adminNotification as any);
   });
 
   describe('isEbirrKilled', () => {
@@ -107,6 +113,11 @@ describe('KillSwitchService', () => {
           data: expect.objectContaining({ newState: true, adminId: 'admin-1' }),
         }),
       );
+      expect(adminNotification.notifyKillSwitchActivated).toHaveBeenCalledWith(
+        'PAYMENT',
+        'admin-1',
+        'eBirr outage',
+      );
     });
 
     it('is idempotent — does not create duplicate when already killed', async () => {
@@ -116,6 +127,7 @@ describe('KillSwitchService', () => {
       });
       await service.enable('admin-1', 'reason');
       expect(prisma.killSwitchHistory.create).not.toHaveBeenCalled();
+      expect(adminNotification.notifyKillSwitchActivated).not.toHaveBeenCalled();
     });
   });
 

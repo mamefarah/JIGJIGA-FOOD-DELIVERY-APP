@@ -5,6 +5,7 @@ import { PrismaService } from '../../prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { PaymentProviderPort } from '../payments/providers/payment-provider.port';
 import { CustomerNotificationService } from '../notifications/customer-notification.service';
+import { AdminNotificationService } from '../notifications/admin-notification.service';
 
 const UNRESOLVED_STATUSES = ['PAYMENT_FAILED', 'EXPIRED', 'UNKNOWN'] as const;
 
@@ -27,6 +28,7 @@ export class ReconciliationScheduler {
     private readonly provider: PaymentProviderPort,
     private readonly audit: AuditService,
     private readonly customerNotification: CustomerNotificationService,
+    private readonly adminNotification: AdminNotificationService,
   ) {}
 
   @Cron('0 6-22/2 * * *', { name: 'reconciliation-bihourly' })
@@ -79,7 +81,11 @@ export class ReconciliationScheduler {
         });
 
         if (result.status === 'PAID') {
-          await this.handleLateConfirmed(intent.id, intent.orderId);
+          await this.handleLateConfirmed(
+            intent.id,
+            intent.orderId,
+            intent.order.orderNumber,
+          );
           lateConfirmed++;
           await this.customerNotification.notifyOrderStatusChange(
             intent.orderId,
@@ -105,6 +111,7 @@ export class ReconciliationScheduler {
   private async handleLateConfirmed(
     intentId: string,
     orderId: string,
+    orderNumber: string,
   ): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
       await tx.paymentIntent.update({
@@ -131,6 +138,11 @@ export class ReconciliationScheduler {
 
     this.logger.warn(
       `LATE_CONFIRMED: intent ${intentId} order ${orderId} → REFUND_REQUIRED`,
+    );
+
+    await this.adminNotification.notifyLateConfirmedPayment(
+      orderId,
+      orderNumber,
     );
   }
 }

@@ -1,10 +1,14 @@
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { KillSwitchFeature } from '@prisma/client';
 import { PrismaService } from '../../prisma.service';
+import { AdminNotificationService } from '../notifications/admin-notification.service';
 
 @Injectable()
 export class KillSwitchService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly adminNotification: AdminNotificationService,
+  ) {}
 
   async isPaymentKilled(): Promise<boolean> {
     return this.isFeatureKilled('PAYMENT');
@@ -55,6 +59,11 @@ export class KillSwitchService {
         customerFacingMessage: customerMessage,
       },
     });
+    await this.adminNotification.notifyKillSwitchActivated(
+      'PAYMENT',
+      adminId,
+      reason,
+    );
   }
 
   async disable(adminId: string, reason: string): Promise<void> {
