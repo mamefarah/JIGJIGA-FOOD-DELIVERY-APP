@@ -1,0 +1,313 @@
+{
+  "audit": {
+    "name": "REDTEAM verification audit",
+    "date": "2026-07-05",
+    "branch": "audit/redteam-verification-2026-07-05",
+    "baseBranch": "chore/chapa-payment-alignment",
+    "root": "C:\\Users\\OMEN\\my-claude-project\\JIGJIGA-FOOD-DELIVERY-APP",
+    "scope": "Full repository, verification-only. No fixes applied. No real payment/SMS/Firebase/Maps/production services contacted.",
+    "statusValues": ["CONFIRMED", "PARTIALLY_CONFIRMED", "NOT_CONFIRMED", "OBSOLETE_FIXED", "UNABLE_TO_VERIFY"]
+  },
+  "findings": [
+    {
+      "id": "F1",
+      "title": "Payment-initiation concurrency: no DB-level exclusion on one-active-payment-intent rule",
+      "category": "payment-initiation-concurrency",
+      "severity": "HIGH",
+      "status": "CONFIRMED",
+      "files": [
+        "backend/src/modules/payments/payment-intent.service.ts:42-136",
+        "backend/prisma/schema.prisma:239-269"
+      ],
+      "description": "initiatePayment() does a check-then-act (findFirst for an active intent, then provider call + insert) with no DB-level unique constraint or lock preventing two concurrent calls for the same order from both passing the check and both creating a PaymentIntent (and both creating a real Chapa checkout session).",
+      "evidence": "Static trace of payment-intent.service.ts:69-121 plus schema.prisma showing PaymentIntent has only a non-unique @@index([orderId, status]). Reproduced with a runnable test.",
+      "testEvidence": "security-audit/tests/payment-initiation-race.spec.ts (PASS — demonstrates 2 provider calls / 2 distinct intents for one order under concurrent initiatePayment calls)",
+      "impact": "Duplicate Chapa checkout sessions per order; possible double-charge if a customer completes both; violates CLAUDE.md §5 rule 6 (one active payment intent per order) and rule 7 (idempotent payment initiation).",
+      "remediation": "Add a Postgres partial unique index on orderId scoped to active statuses, or serialize the check+insert via SELECT ... FOR UPDATE / an advisory lock keyed on orderId.",
+      "acceptanceCriteria": "A test issuing two concurrent initiatePayment calls for the same order results in exactly one provider call and one PaymentIntent row; the second call returns the first's checkoutUrl/intentId."
+    },
+    {
+      "id": "F2",
+      "title": "Payment-verification worker's \"atomic claim\" does not provide mutual exclusion",
+      "category": "payment-worker-race-conditions",
+      "severity": "HIGH",
+      "status": "CONFIRMED",
+      "files": ["backend/src/modules/payments/payment-verification.worker.ts:19-21,82-92"],
+      "description": "verify()'s claim step (updateMany where status=AWAITING_VERIFICATION, data only touches updatedAt) never changes the filtered field, so a second concurrent verify() call for the same intentId also matches and also gets count:1. The file's own header comment claims this 'prevent[s] duplicate processing across multiple backend instances,' which is not true as implemented.",
+      "evidence": "Static trace of payment-verification.worker.ts:82-92.",
+      "testEvidence": "security-audit/tests/payment-verification-race.spec.ts (PASS — two concurrent verify() calls for the same intent both call provider.getTransactionStatus and both fire customer + restaurant notifications)",
+      "impact": "Duplicate restaurant SMS/WhatsApp notifications and duplicate customer notifications for a single payment confirmation; not yet safe for horizontal scaling despite CLAUDE.md §8 requiring distributed-worker safety before scaling out.",
+      "remediation": "Make the claim transition to an exclusive intermediate status (e.g. VERIFYING) atomically via the same updateMany, or use a DB advisory lock / SELECT FOR UPDATE keyed on intentId.",
+      "acceptanceCriteria": "A test issuing two concurrent verify() calls for the same intent results in exactly one provider.getTransactionStatus call and one customer/restaurant notification each."
+    },
+    {
+      "id": "F3",
+      "title": "Restaurant notification has no idempotency guard (compounds F2)",
+      "category": "restaurant-notification-idempotency",
+      "severity": "MEDIUM",
+      "status": "CONFIRMED",
+      "files": ["backend/src/modules/notifications/restaurant-notification.service.ts:31-100"],
+      "description": "notifyRestaurant() always creates a new RestaurantNotification row and attempts a send, with no check for an existing notification on the order.",
+      "evidence": "Static trace; low real-world impact today because SMS_PROVIDER defaults to stub (no real send without credentials).",
+      "testEvidence": "Covered indirectly by security-audit/tests/payment-verification-race.spec.ts",
+      "impact": "Will send duplicate real SMS/WhatsApp notifications to restaurants once a real SMS_PROVIDER is configured, if F2 is not fixed first.",
+      "remediation": "Check for an existing RestaurantNotification row for the order before creating/sending a new one.",
+      "acceptanceCriteria": "Calling notifyRestaurant() twice for the same order results in exactly one send attempt and one RestaurantNotification row."
+    },
+    {
+      "id": "F4",
+      "title": "Refund idempotency key scoped per-admin, not per-order — duplicate refund possible via two admins",
+      "category": "duplicate-refunds",
+      "severity": "HIGH",
+      "status": "CONFIRMED",
+      "files": ["backend/src/modules/refunds/refund.service.ts:60-113"],
+      "description": "idempotencyKey = `refund:${orderId}:${adminId}` is scoped to (orderId, adminId). Two different admins refunding the same order each get a distinct key, each pass the idempotency check, and each create a separate Refund + call the provider for the full amount.",
+      "evidence": "Static trace of refund.service.ts:89-113.",
+      "testEvidence": "security-audit/tests/duplicate-refund-cross-admin.spec.ts (PASS — admin-A and admin-B both successfully refund the same order; provider.initiateRefund called twice)",
+      "impact": "Real financial risk once Chapa Live Mode is active — the same payment can be refunded twice via two different admin accounts. Violates CLAUDE.md §5 rule 7 and §15's 'duplicate refund is blocked' minimum protected scenario, which is only actually enforced for an exact same-admin repeat call.",
+      "remediation": "Derive idempotencyKey from orderId/paymentIntentId alone (not adminId); add a DB-level constraint allowing at most one non-terminal-failed Refund per paymentIntentId; wrap the check+create in a transaction or handle the unique-constraint violation gracefully.",
+      "acceptanceCriteria": "Two different admins attempting to refund the same order: only the first succeeds; the second is rejected or returns the same refund record, and the provider is called at most once."
+    },
+    {
+      "id": "F5",
+      "title": "Refund retries are not idempotent against Chapa (idempotencyKey never forwarded)",
+      "category": "refund-retry-safety",
+      "severity": "HIGH",
+      "status": "CONFIRMED",
+      "files": [
+        "backend/src/modules/payments/providers/chapa/chapa.adapter.ts:98-137",
+        "backend/src/modules/refunds/refund.service.ts:119-161"
+      ],
+      "description": "RefundService retries provider.initiateRefund up to 3 times immediately on any error, but ChapaAdapter.initiateRefund never includes idempotencyKey (or any idempotency header) in the request body sent to Chapa — only { tx_ref, amount, reason }.",
+      "evidence": "Static trace; body composition confirmed at chapa.adapter.ts:101-105.",
+      "testEvidence": "security-audit/tests/chapa-retry-and-timeout.spec.ts, first describe block (PASS — captured request body has no idempotencyKey field; only amount/reason/tx_ref)",
+      "impact": "If a refund call to Chapa succeeds server-side but the local response is lost (timeout/reset), the retry resubmits an indistinguishable new refund request, risking a duplicate real-money refund at the gateway. getRefundStatus() is also unconfirmed and currently always returns REFUND_UNKNOWN, so there's no reliable way to detect this after the fact.",
+      "remediation": "Forward idempotencyKey to Chapa once/if supported (confirm with Chapa support per CLAUDE.md §7); do not blindly retry ambiguous failures (timeouts) — treat them as UNKNOWN requiring manual reconciliation instead of automatic retry.",
+      "acceptanceCriteria": "A simulated network timeout on the first refund attempt does not result in a second distinguishable-as-new refund request being sent to the provider without an idempotency marker."
+    },
+    {
+      "id": "F6",
+      "title": "No network timeout on any Chapa HTTP call",
+      "category": "chapa-network-timeouts",
+      "severity": "MEDIUM",
+      "status": "CONFIRMED",
+      "files": ["backend/src/modules/payments/providers/chapa/chapa.adapter.ts:155-189"],
+      "description": "post()/get() helpers call global fetch() with no AbortSignal or other timeout mechanism.",
+      "evidence": "Static trace.",
+      "testEvidence": "security-audit/tests/chapa-retry-and-timeout.spec.ts, second describe block (PASS — a hung fetch mock never resolves within a 50ms race window; captured fetch init has no `signal`)",
+      "impact": "A hung Chapa API response hangs the customer's checkout-initiation request indefinitely (initiatePayment), stalls per-cycle verification processing (compounding F2), and blocks admin refund requests indefinitely (compounding F5's timeout-vs-failure ambiguity).",
+      "remediation": "Add an explicit timeout (e.g. AbortSignal.timeout(10_000)) to all three Chapa HTTP calls (initialize, verify, refund).",
+      "acceptanceCriteria": "A simulated hung Chapa response causes the call to reject with a timeout error within the configured bound, rather than hanging indefinitely."
+    },
+    {
+      "id": "F7",
+      "title": "No fail-fast guard against PAYMENT_PROVIDER=mock in production; unauthenticated mock-pay routes always mounted",
+      "category": "mock-payment-production-fallback",
+      "severity": "MEDIUM",
+      "status": "CONFIRMED",
+      "files": [
+        "backend/src/modules/payments/payments.module.ts:20-36,57",
+        "backend/src/modules/payments/mock-pay.controller.ts:1-54"
+      ],
+      "description": "createPaymentProvider() only validates PAYMENT_PROVIDER is 'chapa' or 'mock' with no NODE_ENV/production guard (unlike ChapaConfig's explicit CHAPA_MODE==='live' block). MockPayController (unauthenticated, documented as intentionally no-auth) is unconditionally registered regardless of the active provider.",
+      "evidence": "Static trace confirms MockPayController depends on MockPaymentAdapter directly (not the PaymentProviderPort DI token), so when PAYMENT_PROVIDER=chapa, hitting its routes only mutates a disconnected, inert object — no real order/payment state changes. The exposure is narrower than a full bypass: (a) no fail-fast if PAYMENT_PROVIDER is ever misconfigured to 'mock' outside dev, (b) always-reachable unauthenticated demo routes in every environment.",
+      "testEvidence": "Not covered by an automated test — verified via static trace of DI token wiring in payments.module.ts.",
+      "impact": "If PAYMENT_PROVIDER=mock is ever set in a non-dev environment, the app starts with no error and silently auto-confirms all payments; separately, unauthenticated demo routes remain reachable in every environment as extra attack surface.",
+      "remediation": "Add a NODE_ENV==='production' && PAYMENT_PROVIDER==='mock' fail-fast check mirroring the Chapa live-mode guard; gate MockPayController's registration on PAYMENT_PROVIDER==='mock'.",
+      "acceptanceCriteria": "Starting the app with NODE_ENV=production and PAYMENT_PROVIDER=mock throws at boot; MockPayController routes 404/403 when PAYMENT_PROVIDER=chapa."
+    },
+    {
+      "id": "F8",
+      "title": "No JWT revocation mechanism",
+      "category": "jwt-revocation",
+      "severity": "HIGH",
+      "status": "CONFIRMED",
+      "files": [
+        "backend/src/modules/auth/jwt.strategy.ts:8-21",
+        "backend/src/modules/auth/auth.module.ts",
+        "backend/src/modules/auth/auth.controller.ts"
+      ],
+      "description": "JwtStrategy.validate() only checks payload.sub/role presence, never re-checks the DB for isActive/role/tokenVersion. No logout endpoint, no blacklist, no token-version column. Default JWT_EXPIRES_IN is 7d.",
+      "evidence": "Static trace of auth module files; grep for revoke/blacklist/logout/tokenVersion returns nothing relevant.",
+      "testEvidence": "Not covered by an automated test in this pass — static trace only.",
+      "impact": "Suspending a user, a role change, or a stolen token (see F9) cannot be invalidated before natural (up to 7-day) expiry.",
+      "remediation": "Add a tokenVersion/passwordChangedAt column on User, embed it in the JWT, validate it per-request in JwtStrategy; add a logout endpoint that increments it.",
+      "acceptanceCriteria": "Suspending a user or logging out invalidates their existing token on the next authenticated request (401), without waiting for natural expiry."
+    },
+    {
+      "id": "F9",
+      "title": "Admin JWT stored in localStorage (no HttpOnly protection)",
+      "category": "admin-token-storage",
+      "severity": "MEDIUM",
+      "status": "CONFIRMED",
+      "files": ["admin-portal/src/pages/LoginPage.tsx:23", "admin-portal/src/services/api.ts:12-21"],
+      "description": "Admin JWT is stored via localStorage.setItem('admin_jwt', ...) and read back for the Authorization header — readable by any JS in the page context.",
+      "evidence": "Static trace; this exact gap is already named in CLAUDE.md §10 as a pre-pilot review item, confirming it remains open.",
+      "testEvidence": "Not applicable (frontend storage mechanism, verified by direct code read).",
+      "impact": "A single admin-portal XSS or compromised dependency can exfiltrate the admin/super-admin token; combined with F8 (no revocation), a stolen token is usable for up to 7 days.",
+      "remediation": "Move to an HttpOnly, Secure, SameSite=Strict cookie issued by the backend, or pair localStorage with F8's revocation + a much shorter admin token lifetime as a stopgap.",
+      "acceptanceCriteria": "Admin session token is not readable via `document.cookie` or JS-accessible storage from a same-origin XSS payload."
+    },
+    {
+      "id": "F10",
+      "title": "Feature-flag name mismatch: seeded \"EBIRR_PAYMENT_ENABLED\" vs. enforced \"PAYMENT_ENABLED\" — payments silently blocked",
+      "category": "feature-flag-mismatches",
+      "severity": "HIGH",
+      "status": "CONFIRMED",
+      "files": [
+        "backend/prisma/seed.ts:32-45",
+        "backend/src/modules/feature-flags/feature-flags.service.ts:4-12,32-44,63-72",
+        "backend/src/modules/feature-flags/feature-flags.controller.ts:20-28",
+        "admin-portal/src/pages/FeatureFlagsPage.tsx"
+      ],
+      "description": "FLAGS.PAYMENT_ENABLED resolves to the literal string 'PAYMENT_ENABLED', which is what PaymentIntentService.initiatePayment() actually checks. seed.ts instead seeds a row literally named 'EBIRR_PAYMENT_ENABLED' (matching CLAUDE.md §11's mandated name). FeatureFlagsService.seedRequiredFlags() — which would create the 'PAYMENT_ENABLED' row — is never called anywhere in the codebase.",
+      "evidence": "grep -rn seedRequiredFlags backend/src backend/prisma returns only its own definition. Direct string comparison of the seeded name vs. the enforced name.",
+      "testEvidence": "security-audit/tests/feature-flag-mismatch.spec.ts (PASS — requireEnabled(FLAGS.PAYMENT_ENABLED) throws ServiceUnavailableException against a DB state seeded exactly as prisma/seed.ts would produce)",
+      "impact": "Immediately after any fresh seed/demo setup (including the intended 'all flags enabled' demo mode), every payment-initiation call fails with a 503, even though the seed script's own comment promises payments are enabled. The admin UI shows a togglable 'EBIRR_PAYMENT_ENABLED' flag that has zero effect on the real gate.",
+      "remediation": "Unify on one canonical flag name across seed.ts, FLAGS, and CLAUDE.md §11 (pick either 'PAYMENT_ENABLED' or 'EBIRR_PAYMENT_ENABLED' and use it everywhere); add a startup assertion that fails fast if any FLAGS entry has no corresponding DB row; add @IsIn runtime validation to the PATCH /feature-flags/:flag endpoint.",
+      "acceptanceCriteria": "After running prisma/seed.ts in demo mode, initiatePayment() succeeds (flag check passes) without any manual admin intervention; the admin Feature Flags page's payment toggle actually gates payment initiation."
+    },
+    {
+      "id": "F11",
+      "title": "Path parameters not validated as UUIDs at the framework boundary",
+      "category": "seeded-restaurant-uuid-validation",
+      "severity": "LOW",
+      "status": "CONFIRMED",
+      "files": ["backend/src/modules/restaurants/restaurants.controller.ts:27-56", "backend/src/main.ts:1-30"],
+      "description": "Global ValidationPipe only validates @Body() DTOs, not bare @Param() args. No ParseUUIDPipe is used anywhere in the backend. Restaurant/category ID params pass straight to Prisma with no explicit UUID check.",
+      "evidence": "grep -rln ParseUUIDPipe backend/src returns nothing. Positive control verified: CreateOrderDto.restaurantId IS validated with @IsUUID() since it's a body DTO field.",
+      "testEvidence": "Not covered by an automated test in this pass — static trace only.",
+      "impact": "Malformed IDs surface as generic 500s (Nest's default exception handling suppresses stack traces in production, so no raw information disclosure) rather than clean 400s; behavior depends on Prisma's own defensive handling rather than an explicit application-level check.",
+      "remediation": "Add ParseUUIDPipe (global or per-route) for all :id/:restaurantId/:categoryId/:orderId path params; add a global exception filter for defense in depth.",
+      "acceptanceCriteria": "A request with a non-UUID path parameter for any resource ID returns a clean 400 Bad Request."
+    },
+    {
+      "id": "F12",
+      "title": "No explicit CORS allowlist configured",
+      "category": "api-contract-and-security-headers",
+      "severity": "LOW",
+      "status": "CONFIRMED",
+      "files": ["backend/src/main.ts:1-30"],
+      "description": "app.enableCors(...) is never called. This defaults to CORS disabled (fails closed, safe), not an explicit reviewed allowlist as CLAUDE.md §10 calls for.",
+      "evidence": "Static trace; admin-portal's nginx.conf proxies /api/ under the same origin in the containerized deployment, so this is not an active vulnerability today.",
+      "testEvidence": "Not applicable — configuration absence, verified by direct code read.",
+      "impact": "Not currently exploitable given the same-origin proxy topology, but undocumented/unintentional rather than a reviewed control; would need revisiting if any other browser-based origin is introduced.",
+      "remediation": "Add an explicit app.enableCors({ origin: [...], credentials: true }) reflecting the actual intended origins.",
+      "acceptanceCriteria": "CORS configuration is an explicit, reviewed allowlist rather than an implicit side effect of omission."
+    },
+    {
+      "id": "F13",
+      "title": "GPS coordinates accepted with no DTO/range validation",
+      "category": "gps-privacy-and-input-validation",
+      "severity": "MEDIUM",
+      "status": "CONFIRMED",
+      "files": ["backend/src/modules/gps/gps.controller.ts:14-25", "backend/src/modules/gps/gps.service.ts:23-57"],
+      "description": "updateLocation extracts lat/lng/accuracy via bare @Body('lat') property extraction, not a class-validator DTO, so the global ValidationPipe never runs against these fields.",
+      "evidence": "Static trace.",
+      "testEvidence": "Not covered by an automated test in this pass — static trace only.",
+      "impact": "Out-of-range or malformed rider location payloads are not rejected with a clean 400, and can feed bogus data into the customer tracking map and admin live-rider view.",
+      "remediation": "Introduce an UpdateLocationDto with @IsLatitude()/@IsLongitude()/bounded accuracy validators, applied via @Body() dto instead of per-field extraction.",
+      "acceptanceCriteria": "A request with lat=999 or a non-numeric lat/lng is rejected with 400 Bad Request."
+    },
+    {
+      "id": "F14",
+      "title": "No retention/purge policy for RiderLocation history",
+      "category": "gps-privacy",
+      "severity": "MEDIUM",
+      "status": "CONFIRMED",
+      "files": ["backend/prisma/schema.prisma (RiderLocation model)", "backend/src/modules/gps/*"],
+      "description": "Every updateRiderLocation call inserts a new RiderLocation row with no scheduled purge, TTL, or manual cleanup endpoint anywhere in the codebase.",
+      "evidence": "grep -rniE 'retention|purge|cleanup' backend/src returns no matches.",
+      "testEvidence": "Not applicable — absence of a control, verified by repo-wide search.",
+      "impact": "Unbounded accumulation of fine-grained rider location history with no documented deletion policy, contrary to CLAUDE.md §11's explicit requirement.",
+      "remediation": "Add a scheduled job (mirroring the existing ReconciliationScheduler pattern) that purges/anonymizes RiderLocation rows older than a configured retention window.",
+      "acceptanceCriteria": "RiderLocation rows older than the configured retention window are automatically deleted or anonymized by a scheduled job."
+    },
+    {
+      "id": "F15",
+      "title": "Reconciliation sweep has no batch limit and no run-overlap guard",
+      "category": "reconciliation",
+      "severity": "LOW",
+      "status": "CONFIRMED",
+      "files": [
+        "backend/src/modules/reconciliation/reconciliation.scheduler.ts:46-109",
+        "backend/src/modules/reconciliation/reconciliation.controller.ts:13-17"
+      ],
+      "description": "Core late-confirmation logic is correct. sweep()'s findMany has no take/pagination limit, and handleLateConfirmed() unconditionally overwrites status with no guard against an overlapping concurrent sweep (manual POST /reconciliation/run racing a scheduled @Cron firing).",
+      "evidence": "Static trace; existing test suite (reconciliation.scheduler.spec.ts) covers the happy-path/late-confirmed logic but not the overlap scenario.",
+      "testEvidence": "Not covered by an automated test in this pass — static trace only.",
+      "impact": "Duplicate admin/customer notifications for one late-confirmation event if an admin manually triggers reconciliation while a scheduled sweep is already in flight; no batch limit ahead of horizontal scaling per CLAUDE.md §8.",
+      "remediation": "Add batch size/pagination to sweep(); guard handleLateConfirmed with a conditional updateMany scoped to the still-unresolved status set.",
+      "acceptanceCriteria": "Two concurrently running sweeps processing the same intent result in exactly one late-confirmation notification."
+    },
+    {
+      "id": "F16",
+      "title": "Docker: backend runs as root; npm install instead of npm ci; migrations auto-apply on every start with no backup gate",
+      "category": "docker-configuration",
+      "severity": "MEDIUM",
+      "status": "CONFIRMED",
+      "files": ["backend/Dockerfile:1-26", "backend/docker-entrypoint.sh:1-14"],
+      "description": "No USER directive in the backend Dockerfile runner stage (runs as root); build stage uses npm install rather than npm ci; docker-entrypoint.sh runs `npx prisma migrate deploy` unconditionally on every container start with no backup step or approval gate.",
+      "evidence": "Direct read of both files; admin-portal/Dockerfile correctly uses npm ci for comparison.",
+      "testEvidence": "Not applicable — configuration review.",
+      "impact": "Standard container-hardening gaps (root user, less-reproducible installs) plus a deployment-process gap: CLAUDE.md §11's migration safety checklist (backups, rollback docs, restore verification, explicit approval) is not enforced anywhere in the actual startup path.",
+      "remediation": "Add USER node to the runner stage; switch to npm ci; move prisma migrate deploy out of the container entrypoint into a separately-gated deploy step.",
+      "acceptanceCriteria": "Backend container runs as a non-root user; migrations require an explicit, separately-approved deploy step rather than running automatically on every container start."
+    },
+    {
+      "id": "F17",
+      "title": "Secret hygiene — verified clean",
+      "category": "secret-hygiene",
+      "severity": "INFORMATIONAL",
+      "status": "NOT_CONFIRMED",
+      "files": [".gitignore", "backend/.gitignore", "admin-portal/.gitignore"],
+      "description": "No real secrets found tracked in git; .gitignore correctly excludes all real .env variants; CI workflows reference secrets only via ${{ secrets.* }} and never print them.",
+      "evidence": "git ls-files search for .env; repo-wide grep for Chapa/Google API key/PEM key patterns found only an obviously-fake test fixture placeholder.",
+      "testEvidence": "Not applicable — verified via git history/grep, no vulnerability to reproduce.",
+      "impact": "None — this is a verified-clean control, listed for completeness of audit coverage.",
+      "remediation": "None required.",
+      "acceptanceCriteria": "N/A"
+    },
+    {
+      "id": "F18",
+      "title": "CI/CD: no auto-deploy to production (good); client ALLOW_MOCK_PAYMENT/APP_ENV dart-defines are dead code",
+      "category": "ci-cd",
+      "severity": "LOW",
+      "status": "CONFIRMED",
+      "files": [".github/workflows/ci.yml:118-140", ".github/workflows/chapa-sandbox.yml"],
+      "description": "No workflow deploys anywhere; Chapa sandbox workflow is manual-trigger-only and mocks all HTTP. However, ci.yml passes --dart-define=APP_ENV=demo --dart-define=ALLOW_MOCK_PAYMENT=true to the customer-app release build, but neither define is referenced anywhere in the Dart source (only API_BASE_URL is consumed).",
+      "evidence": "grep across customer-app/lib for fromEnvironment/dart-define/dart.define shows only api_client.dart consumes a dart-define.",
+      "testEvidence": "Not applicable — dead configuration, verified by repo-wide search.",
+      "impact": "Not itself a vulnerability (mock-vs-real payment selection is entirely server-side, see F7), but misleading dead configuration implying a client-side control that doesn't exist.",
+      "remediation": "Either wire up these dart-defines to a real purpose (e.g. a visible demo-build badge) or remove them.",
+      "acceptanceCriteria": "N/A — cleanup item, not a security control."
+    },
+    {
+      "id": "F19",
+      "title": "Mobile security: secure storage, Custom Tabs checkout, and deep-link surface verified clean; token revocation gap inherited from F8",
+      "category": "mobile-security",
+      "severity": "LOW",
+      "status": "CONFIRMED",
+      "files": [
+        "customer-app/lib/services/auth_service.dart",
+        "customer-app/lib/screens/checkout_screen.dart",
+        "customer-app/android/app/src/main/AndroidManifest.xml"
+      ],
+      "description": "JWT stored via flutter_secure_storage (Keystore-backed) in both customer-app and rider-app; checkout correctly uses Android Custom Tabs and never trusts the redirect/app-resume signal for payment confirmation; no custom deep-link scheme registered (no deep-link-hijack surface). logout() only clears local storage — since the backend has no revocation (F8), a copied token remains valid server-side regardless of in-app logout. No certificate pinning implemented (not mandated by CLAUDE.md at this phase).",
+      "evidence": "Direct code read of auth_service.dart, checkout_screen.dart, AndroidManifest.xml for both apps.",
+      "testEvidence": "Not applicable — verified by direct code read.",
+      "impact": "Positive controls confirmed; the only real gap here is the inherited F8 revocation gap, not a new independent mobile vulnerability. Certificate pinning absence is UNABLE_TO_VERIFY as a required control since CLAUDE.md doesn't mandate it at this phase.",
+      "remediation": "See F8's remediation; consider certificate pinning in a future hardening pass.",
+      "acceptanceCriteria": "Covered by F8's acceptance criteria."
+    }
+  ],
+  "verificationRuns": {
+    "backendLint": "FAIL — 2 pre-existing @typescript-eslint/require-await errors in payment-verification.worker.spec.ts:29 and reconciliation.scheduler.spec.ts:20 (unrelated to audit findings; not fixed per verification-only scope)",
+    "backendUnitTests": "PASS — 13 suites, 113 tests, 0 failures (npm test -- --forceExit)",
+    "backendBuild": "PASS (npm run build / nest build)",
+    "backendPrismaSchemaValidate": "PASS (npx prisma validate, with a placeholder DATABASE_URL — no real DB connection made)",
+    "customerAppFlutterAnalyze": "PASS — 3 informational deprecation notices only, no errors",
+    "customerAppFlutterTest": "PASS — 6 tests, 1 suite, 0 failures",
+    "auditReproductionTests": "PASS — 5 suites / 6 tests under security-audit/tests/ (jest.config.js), reproducing F1, F2, F4, F5, F6, F10 against mocked Prisma/provider/fetch — no real network or database used"
+  }
+}
